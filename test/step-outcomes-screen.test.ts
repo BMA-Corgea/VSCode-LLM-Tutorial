@@ -280,9 +280,9 @@ suite('T-42: the real panel keeps the outcome of a press in view', function () {
   });
 
   // T-123 (T-83 review 4): T-83's DONE WHEN (b), the too-tall case, on the real panel: a verdict taller than the panel (a
-  // file with 120 exports) keeps its TOP in view through the refused commit's repaint drawn above it. Not red on T-83's
-  // defect, as T-123's spec says: the reveal puts a too-tall outcome's top at the panel's, and the top stays in view
-  // either way. It pins the case the fake DOM alone pinned before.
+  // file with 120 exports) keeps its TOP in view, and where the reveal left it, through the refused commit's repaint drawn
+  // above it. "In view" alone is not red on T-83's defect (the top stays in view either way, as T-123's spec says);
+  // "where the reveal left it" is (T-123's review, 5).
   test('T-123: a verdict taller than the panel keeps its top in view when the commit after it is refused', function () {
     if (process.platform === 'win32') this.skip(); // the slowed git is a sh script
     return drive(async ({ atButton, click, whenShown }) => {
@@ -296,6 +296,9 @@ suite('T-42: the real panel keeps the outcome of a press in view', function () {
       assert.ok(after.outcome && after.outcome.height > after.panelHeight,
         `discriminates: the verdict (${after.outcome?.height} px) fits the panel (${after.panelHeight} px), so this is not the too-tall case: ${JSON.stringify(after)}`);
       assert.ok(after.outcome.top >= 0 && after.outcome.top < after.panelHeight, `the too-tall verdict's top is not in view: ${JSON.stringify(after)}`);
+      // And where the reveal left it (T-123 review 5): without the hold the lines drawn above push it down, still in view.
+      assert.ok(first.outcome && Math.abs(after.outcome.top - first.outcome.top) <= 1,
+        `the too-tall verdict's top moved from where the reveal left it (${first.outcome?.top} px) to ${after.outcome.top} px when the refused commit was drawn above it: ${JSON.stringify({ first, after })}`);
     }, { refuseTheCommit: true, exports: 120 });
   });
 

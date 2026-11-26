@@ -657,6 +657,12 @@ suite('T-83 — a repaint that follows the same press keeps its outcome where th
     assert.equal(last(dom).reveal, undefined, 'the reveal itself is still one-shot');
   });
 
+  test('a hold keeps the time it was first drawn: the repaints that follow do not renew it (T-123 review 3)', () => {
+    const drawn = Date.now() - 30_000;
+    const dom = runStepScript(page(), held(128, drawn), [], 4603, { 'outcome-check': 198 });
+    assert.equal((last(dom).hold as { at?: number } | undefined)?.at, drawn, 'a repaint renewed the hold, so a stream of repaints would keep it forever');
+  });
+
   test('a hold drawn 40 s ago is honoured: a commit refused near git\'s 30 s bound still finds the verdict held (T-123)', () => {
     const dom = runStepScript(page(), held(128, Date.now() - 40_000), [], 4603, { 'outcome-check': 198 });
     assert.deepEqual(dom.windowCalls, [[0, 4603], [0, 4673]], 'a hold 40 s old was dropped, so a refusal that came near git\'s bound slid the verdict down');
