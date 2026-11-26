@@ -228,6 +228,7 @@ import {
   setChosen as setChosenIn,
   optionsTable,
   pressRules,
+  recordFinished,
   takenOverBy,
   writesModelCode,
   MODEL_CODE_NOTE,
@@ -1179,14 +1180,21 @@ export class WalkSession {
       this.replanRefused(job, replanRefusedText(`you finished ${named} while it re-planned, and the new plan would have replaced ${finished.length === 1 ? 'it' : 'them'}. Press the road again to re-plan with your work kept`));
       return;
     }
+    // T-23 (R9, ruled (A)): a step the learner had finished keeps its tick and verdict exactly as they left them, though
+    // its code is the model's now. The record of the press says so, which is what lets its page say the tick is about the
+    // code this replaced, and stop saying it once the learner earns a verdict on the new code (`finishedOnEarlierCode`).
+    const dEntry = this.progress.steps[job.stepId];
+    const dNow = outcome.plan.steps.find((s) => s.id === job.stepId);
+    const dFinished = dNow !== undefined && writesModelCode(dNow) && dEntry?.status === 'done';
+    const plan = dFinished ? recordFinished(outcome.plan, job.stepId, dEntry?.check?.at ?? null) : outcome.plan;
     try {
-      replanner.savePlan(this.target, outcome.plan, derivedFrom);
+      replanner.savePlan(this.target, plan, derivedFrom);
     } catch (err) {
       this.replanRefused(job, replanRefusedText(`the new plan could not be saved: ${messageOf(err)}`));
       return;
     }
     this.replan = undefined;
-    this.plan = outcome.plan;
+    this.plan = plan;
     // A press that re-planned nothing, on a plan that never diverged, has no tree: the request stands as it was.
     this.request = outcome.derivedRoot === null ? request : { ...request, derivedRoot: outcome.derivedRoot };
     this.progress = setChosenIn(this.progress, job.stepId, job.optionId);
@@ -1216,7 +1224,8 @@ export class WalkSession {
     // The steps THIS press wrote: not D, whose own code is counted apart, and not a step an earlier press at D
     // wrote and this one kept (the stopped re-review's NF5).
     const followed = outcome.written.filter((id) => id !== job.stepId).length;
-    const fileAsItWas = ownCode && stepDial(this.progress, job.stepId, request.dial) !== 'manual';
+    // A finished D's page says the way back to the new code (R9), so this does not say it a second time.
+    const fileAsItWas = ownCode && !dFinished && stepDial(this.progress, job.stepId, request.dial) !== 'manual';
     const rewrittenHere = atRewritten && stepDial(this.progress, here, request.dial) !== 'manual';
     this.sayChoice(job, replanDoneText(followed, ownCode, outcome.cost, atD || decided === undefined ? null : stepLabel(decided), fileAsItWas, outcome.keptOnOldRoad?.length ?? 0, rewrittenHere));
     this.commit(false);
