@@ -27,7 +27,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { DialCore } from '../dial/core.js';
 import { languageOf } from '../dial/core.js';
-import { readReference, withheldReason } from '../dial/writer.js';
+import { readReference, taughtFileWithheld } from '../dial/writer.js';
 import { fileWriters, takenOverIn, treeNamedBy, type ChapterLike, type PlanDivergence, type PlanLike, type StepLike } from '../walk/model.js';
 import { askOnce, newTally, type DeriveAskDeps } from './ask.js';
 import { boilerplateRanges, lineCountOf, loadBearingRanges, stepIdFor, type DeriveCost, type ExtractLike } from './assemble.js';
@@ -400,7 +400,7 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
       deps.onProgress?.(`writing ${ownFile}…`);
       // What D's file stood on, never a step at D's own file (see `dEdges` below).
       const fileDeps = foundationsOf(owner, ownFile).filter((dep) => dep.kind === 'file' && dep.id !== d.id);
-      const dependencies: DependencyForPrompt[] = fileDeps.map((dep) => ({ ...decisionOf(dep, roadOf(dep)), ...shownContent(dep.target.file, written, contentOf) }));
+      const dependencies: DependencyForPrompt[] = fileDeps.map((dep) => ({ ...decisionOf(dep, roadOf(dep)), ...shownContent(dep.target.file, written, contentOf, referenceRoot) }));
       const refused = await writeFile(ownFile, `derive:code:${d.id}`, shapeDecision(d.chapter), { ...decisionOf(d, answer), path: ownFile }, dependencies, new Set(fileDeps.map((dep) => dep.target.file)));
       if (refused !== null) return fail(refused.refused);
     }
@@ -413,7 +413,7 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
         const earlier = freshById.get(id);
         if (dep?.kind === 'file' || dep?.kind === 'symbol') {
           allowed.add(dep.target.file);
-          dependencies.push({ ...decisionOf(dep, roadOf(dep)), ...shownContent(dep.target.file, written, contentOf) });
+          dependencies.push({ ...decisionOf(dep, roadOf(dep)), ...shownContent(dep.target.file, written, contentOf, referenceRoot) });
         } else if (earlier !== undefined && earlier.node.kind === 'file') {
           allowed.add(earlier.node.path);
           // Its code follows the road it recommends, which is the road its `why` was written for (`whyForRoad`).
@@ -487,13 +487,15 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
 
 /**
  * What a code question is shown of a file it may build on: what this press has written for it, else the
- * file as it stands. Never a file the reproduce copy refuses to ship (`withheldReason`: credentials, keys,
- * agent configuration): it is not shipped to a model either (T-22's security review, F3).
+ * file as it stands. Never a file the reproduce copy refuses to ship (`taughtFileWithheld`: credentials, keys,
+ * agent configuration): it is not shipped to a model either (T-22's security review, F3). Asked by the real name behind
+ * a link too, as the tutor and the reproduce copy ask: a link named like code to a credentials file is the credentials
+ * file (T-92; T-182, from T-90's review, MF2).
  */
-function shownContent(file: string, written: ReadonlyMap<string, string>, contentOf: (file: string) => string): { content?: string } {
+function shownContent(file: string, written: ReadonlyMap<string, string>, contentOf: (file: string) => string, referenceRoot: string): { content?: string } {
   const own = written.get(file);
   if (own !== undefined) return { content: own };
-  return withheldReason(file) === null ? { content: contentOf(file) } : {};
+  return taughtFileWithheld(referenceRoot, file) === null ? { content: contentOf(file) } : {};
 }
 
 function chosenOf(node: DerivedNode): { label: string; consequence: string } {
