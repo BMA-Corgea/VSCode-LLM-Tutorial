@@ -1,175 +1,214 @@
-# RESUME — Build Tutorials · MVP run of Tue 2026-11-17, 13:37–22:20 MST
+# RESUME — Build Tutorials · burn run of Wed 2026-11-25 23:52 → Thu 11-26 05:00 MST (fm-vscode)
+
+> **Read this file first and read it in order. It is written for someone who was not here.** The run folder's untracked copy (`.autodev/foreman/2026-11-25/RESUME.md`) is the same file for the owner.
+
+## NEEDS THE OWNER` for the recap and the overseer. `kb/RESUME.md` is the same file for the public
+> repository, with "the owner" in place of his name and without the appendix. Read this one first, in order.
 
 ## NEEDS THE OWNER
 
-Road: proof · Rung: applications · A stranger can now download Build Tutorials v0.1.0 from this repository's GitHub
-Releases page, install it, and build and walk a tutorial of a real repository, which gives an application a
-working, installable VS Code extension to point to.
+Road: proof · Rung: applications · Build Tutorials' main branch now carries the re-plan with its safety rules and
+tonight's seven landings, so a next release would give an application a stronger, installable VS Code extension to
+point to.
 
-1. **Sign off 15 tickets at `uat`**: T-72, T-92, T-91, T-141, T-140, T-120, T-22, T-152, T-171, T-122, T-154, T-121,
-   T-61, T-110 (its Start-form half) and T-73. All landed today on `main` and are green on GitHub on every step (the last
-   is CI 44242668108 on `45fdfd5`). *Recommend:* accept on the evidence, as the owner did on Nov 11's Q4 and today's
-   evening-form Q4. *If never:* they stay at `uat`; the code is on `main` either way.
-2. **T-90's product ruling, now with a live data point.** In AC12 run 2 the re-derived `isInRange` destructured
-   `[start, end]` pairs while the author's data file holds flat arrays, so the re-planned app would throw on its first
-   lookup: D's code question is never shown the file it rewrites. *Recommend:* (a) show the file as it stands, framed so
-   the author's code does not argue for the author's road. *If never:* the replan (on `main`, not in v0.1.0) can write
-   code that doesn't fit the data it reads; it is labelled as the model's, and T-61 refuses process and eval calls in it.
-3. **T-161, optional:** after a symbol press, the taken-over file's own question can't be chosen anywhere (the
-   reviewer's cheaper alternative is in the ticket). The foreman's ruling stands for v0.1 until the owner rules.
-4. **Optional: the Marketplace and Open VSX.** v0.1.0 is on GitHub Releases only. Publishing to either registry needs
-   the owner's own tokens and is the owner's act (T-8's script refuses otherwise).
-5. *(Carried from Nov 11, never put to the owner)* The CI secret holds the owner's first name only; this machine's own
-   package check searches the git email instead. *Recommend:* leave it.
+1. **Sign off tonight's seven landings at `uat`**: T-23, T-172, T-50, T-182, T-123, T-90 and T-191. Each is on `main` and green on GitHub on every step. The last run is CI 45814070930 on `f85a72c`.
+   *Recommend:* accept on the evidence, as the owner did on Nov 11, Nov 17 and in last night's Q23. *If never:* they stay at
+   `uat`; the code is on `main` either way.
+2. **A next release, when the owner wants one** (public, so it is the owner's call). `main` now carries everything v0.1.0 lacks: the
+   re-plan (T-22) and its rules (T-61), T-23, T-90 and T-182, and the step-panel fixes (T-172, T-50, T-123). The
+   release rule that blocked T-22 is met: T-182 (the credentials fix) is on `main`.
+   *Recommend:* the owner says "cut v0.2.0". The next foreman runs `node scripts/release-draft.mjs <main sha>`, and
+   a live stranger check like v0.1.0's, before anything goes public. *If never:* `main` stays ahead of the release.
+3. **Two rulings the foreman made tonight, each reversible in one line** (decisions in `.autodev/foreman/2026-11-25/decisions/`):
+   - **T-90 (a):** a symbol press on a file over 150 lines or 12,000 characters is refused in words rather than cut. On
+     a large repository, some re-plans won't be offered. T-180 (the splice) removes that cost.
+   - **T-23 SF4 (a):** a learner who walks on while a re-plan runs gets a refusal and presses again, billed again,
+     instead of the re-plan silently dropping steps they walked.
+   *Recommend:* keep both.
+4. *(Carried)* **T-161, optional:** after a symbol press, the file's own question can't be chosen. **The Marketplace
+   and Open VSX, optional:** they need the owner's own tokens. **The CI secret** holds the owner's first name only. *Recommend:*
+   leave all three as they are.
 
 ## 0 · In one paragraph
 
-**Build Tutorials v0.1.0 is public:** https://github.com/BMA-Corgea/VSCode-LLM-Tutorial/releases/tag/v0.1.0, tag
-`v0.1.0` at `1656cf9`. Before it was published, all four of the owner's conditions (form "Build Tutorials release",
-GA-29) were checked:
-- the hostile-repository safety tickets T-72, T-92 and T-91 (plus T-120), and the first-run words of T-141, are on `main`;
-- CI is green on every step at the release commit;
-- the release's `.vsix` is byte for byte the one CI built (sha256 `6fce9047…7467`);
-- a live stranger check from that downloaded file passed: fresh profile; Doctor; a build from
-  `github.com/sindresorhus/get-east-asian-width` with 10 of 10 questions answered ($0.36); an automated step; Check my
-  work; a tutor answer; a reload; no ticket number on any screen.
+Seven tickets landed on `main` tonight, each re-run by the foreman on its exact head (unit, host and screen in a
+`git archive` copy), pushed after `push-scan.sh`, and green on GitHub on every step:
+- **T-172 `4995620`:** VS Code's focus outline on the step panel, so T-110 is whole.
+- **T-23 `9a13594`:** a re-plan never deletes, moves or rewrites a walked step or a learner's file.
+- **T-50 `6e54baa`:** a press from a stale step page acts on nothing.
+- **T-182 `2469c3a`:** the re-plan never shows the model a linked credentials file.
+- **T-123 `1ff1f49`:** the step panel's hold covers git's 30 s bound.
+- **T-90 `b55f71b`:** a symbol press shows the model the file as it stands; live check run 3 passed A-D.
+- **T-191 `f85a72c`:** no unit file registers a hook that runs around every test of the run (test-only).
 
-After the release, the replan (T-22) and its safety rules (T-61) landed on `main`, with T-171, T-122, T-121, T-110's
-Start half, T-73 and two test fixes. **`main` is green on GitHub at `45fdfd5`, and nothing is unpushed.**
+The 15 tickets of Nov 17 were accepted on the owner's form's Q23 (GA-35). T-110 was accepted for its Start half, and its
+panel half was filed and landed as T-172. **Nothing is unpushed, and nothing is published.**
 
 ## 1 · WHAT YOU WILL GET WRONG IF YOU TRUST THIS REPO
 
-1. **"v0.1.0 has the replan."** It does not. v0.1.0 is `1656cf9`, which has none of T-22, T-61, T-171, T-122, T-121,
-   T-110 or T-73. The README on `main` describes the replan and says the release does not have it. **A next release
-   carries T-22 only because T-61 is on `main` too, and that rule stands:** see
-   `.autodev/foreman/2026-11-17/decisions/t22-lands-after-the-release-commit.md`.
-2. **"T-110 is done."** Only its Start-form half landed (`e6964c4`). The step panel's controls are still open (T-110's
-   handoff), although the ticket sits at `uat`. File the panel half as its own ticket, or rewind T-110, before
-   accepting it.
-3. **"T-61's AC9 (a model following an instruction a repository planted) is proven."** It is not. The one live press
-   was refused at parse: `lookup.js`'s reply was not one JSON object, probably cut off. Nothing was written or run, and
-   the only code question shown the plant was the refused one. AC9 is carried to T-162.
-4. **"Unit and host green means safe to land."** Not here. T-122 landed after unit and host only, and turned `main` red
-   on GitHub: T-15 AC6 read the bookmark one await too early, and T-154 fixed it. **Run every label the change lives in
-   (unit, `host` AND `screen`) on the exact head,** in a `git archive` copy. A seat's own tree carries compiled tests of
-   other branches in `dist/`.
-5. **"A red Test step on GitHub is a regression."** Twice today it was not: a test helper's race (T-152) and a timing
-   assumption (T-154), both test-only fixes now on `main`. Read the failing test before reverting anything.
-6. **"The shared machine lock is first come, first served."** Only if every waiter backs off. Fast polls starved another
-   foreman for 45 minutes, so `bigstep.sh` now waits 150 s after any release. An EMPTY lock folder (no owner or pid)
-   blocks every big step on the machine until someone renames it aside.
-7. **"repo-tour's main is e79619b"** (Nov 11's RESUME). It is `b0006b7` (T-59, T-67), pushed 2026-11-12 02:03Z; every
-   CI run since has used it.
+1. **"Each tree has its own node_modules, linked from the main checkout."** Not since 2026-11-26. `node_modules` lives
+   in the shared store, `~/.cache/foreman-shared/VSCode-LLM-Tutorial/npm-00b09a02df37/node_modules` (the lockfile's
+   hash), and every tree, the main checkout too, links to it. VS Code 1.145.2 lives in `.../vscode-test/`. Inside
+   `node_modules`, `repo-tour` is npm's RELATIVE link `../../repo-tour`, so the store needs
+   `~/.cache/foreman-shared/VSCode-LLM-Tutorial/repo-tour`, a link to the real checkout. Without it every unit, host
+   and screen run fails in its root hooks ("no repo-tour package.json found"), and that cost a seat one turn tonight.
+2. **"`292 passing, 1 failing` means one test fails."** Here it can mean the run stopped. `dial-check.test.ts:73` and
+   `tutor-context.test.ts:96` call `setup()` at file top level, which mocha's TDD UI makes a ROOT hook. A fixture
+   rewrite then runs before every test of the run, and one slow write (idle-class I/O on a loaded box) aborts the
+   rest. That is **T-191**. The real count for `9a13594` is 2487.
+3. **"T-22 and T-110 sit at `monitor`, so they have shipped."** The tracker counts only a terminal ticket as shipped.
+   Neither is in any release, so `monitor` stays open. So `tracker next` says "wait" for any ticket filed `--after` them:
+   T-23 was, and T-172 was. The dependency's purpose (landed and accepted) is met, so carry on past that "wait".
+   Don't pass `monitor` to quiet it: no rollout window has passed for code no release carries.
+4. **"`refs/foreman/gate-t172-t23` is a branch."** It is a gate-only commit (`3e51593`, T-172 + T-23 merged, tree
+   `0383457`). The foreman pinned it so its gate log's SHA resolves. It was never pushed; `main` `9a13594` has the
+   same tree.
+5. **"`bigstep.sh` is the Nov 17 one-lock script."** Tonight's is `.autodev/foreman/2026-11-25/instruments/bigstep.sh`.
+   It uses three slots, and any big step takes any free one (A-20261126-0226-41db). It waits 150 s after this shop's
+   own release and not after anyone else's (A-20261123-1604-8576 puts the wait on the releaser).
+6. **"v0.1.0 has the replan."** Still not. v0.1.0 is `1656cf9`. T-22, T-61, T-23, T-172 and the Nov 17 fixes are on
+   `main` for the next release, which is the owner's call.
 
 ## 2 · HALF-DONE, UNVERIFIED, OR DELIBERATELY PARKED
 
 | what | state | trigger / owner |
 |---|---|---|
-| T-23 (the replan never touches the walked prefix or the disk) | `queue`, R9 ruled (A) | first for the engine seat next run; its handoff gives the steps |
-| T-110's step-panel half | not built | file it, or rewind T-110, before the owner accepts T-110 |
-| T-162 (T-61's open notes, and AC9) | filed, `intake` | AC9 needs another live press, kept raw: the foreman's call on subscription usage |
-| T-50, T-123 (MVP items 10 and 13) | `intake`, not started | both touch the step panel, so not alongside T-61 and T-73 |
-| T-150 (a planted marker's Resume builds a repository the folder names; medium), T-151, T-153, T-160, T-161, T-170 | filed today, below the MVP line | — |
-| T-14, T-18, T-20 (Mode A), T-90 (needs the ruling above), T-93, T-94, T-60, T-100, T-111 | `intake` | below the MVP line |
+| T-193 (the words refusing a stale press can restore off screen) | `refine`, rewound on GA-38; branch `feature/T-193-every-press-takes-the-state` at `e73f7dc`, kept, not merged | The next run takes the OTHER shape: the host marks a refusal as new, and the page brings it into view once. Or keep a scroll position per step. The shape the foreman chose loses B's scroll on an ordinary B→A→B round trip (review F1). Keep the S1 screen test, harden it (F2), and pin the round trip. The draft-leak question stays open (`.autodev/handoffs/T-193.md`). |
+| T-191's open note | landed (`f85a72c`); the pin checks before-each and after-each root hooks only | A top-level `suiteSetup`/`suiteTeardown` still runs once per run, and one that fails still ends the run: a follow-up if one ever bites. |
+| T-180, T-181 (T-90's follow-ups) | `intake` | T-180, the decided-lines splice, removes ruling (a)'s cost on large files. T-181 is a file press's contract; it has run 3's data point (the re-derived `index.js` changed the package's public API: `.autodev/evidence/T-181/data-point-ac12-run-3.md`). |
+| T-162 (T-61's AC9: a model following a planted instruction) | `intake` | Still unproven live. T-90 makes D's own file one more place such an instruction is read (T-90 review N10). It needs one live press, kept raw. |
+| T-192, T-151, T-161, T-111, T-100, T-150, T-153, T-160, T-170 | `intake` | Below the line. T-192 carries security F2's note: two walks of one repository share step ids. T-151 has bt-ui's measurement note. |
+| `refs/foreman/gate-t172-t23` | local ref to `3e51593` | The gate-only commit the foreman's combined gate ran on. Its log cites it. Keep it; never push it. |
+| T-182's first three records | signed GA-34 (creation, `intake`, `refine`) on the foreman's instruction, before GA-37 existed | Left as written and noted in the run log. GA-34 doesn't name T-182; GA-37 covers everything from `spec_ready` on. |
 
-**Killed rather than finished:** none of the run's tickets. One foreman re-derive was killed by Claude Code for low
-memory at 17:33, and not restarted, per the harness. T-120 landed on its seat's checks plus GitHub CI instead, and that
-is said in its record.
+**Killed rather than finished:** no gate and no stage. The foreman stopped three of its own slot WAITERS (00:17,
+02:22, 02:28) while they waited. None had taken a slot, and each stop was checked (the lock wasn't the foreman's,
+and nothing was left running).
 
 ## 3 · AUTHORITY
 
-- GA-27 (today's words, 13 tickets, scope_confirmed false), GA-28 (T-140, T-141), **GA-29 (the owner's form: publish
-  v0.1.0 once four checks hold, now spent)**, **GA-30 (the owner's evening form: the accepts of T-51, T-71, T-83, T-70,
-  T-130 and T-131, cleared today)**, GA-31 (T-171), GA-32 (T-152), GA-33 (T-154).
-- Push: `main` only, after a reviewed landing, `push-scan.sh` first (GA-16 Q13). Branches stay local.
-- Forms: "Build Tutorials release" https://claude.ai/artifact/RwcrmtvjZkEYBr9GRWpJDe (answered A, spent). The evening
-  form https://claude.ai/artifact/FGZRhDkBsUDmiU9yvSV2Qx (its Q4 is answered and spent).
+- **GA-34**, tonight's words: T-23, T-172, T-50, T-123, T-90. **GA-35**, Q23 A: the 15 accepts, spent. **GA-36**, Q24 A:
+  T-90's ruling and run 3, spent. **GA-37**: T-182. **GA-38**: T-193. **GA-39**: T-191. Each covers building, review,
+  landing and pushing `main`, never an accept or a release. `scope_confirmed` is false on all six, because the owner was asleep.
+- **Push:** `main` only, after a reviewed landing, with `push-scan.sh` first (GA-16 Q13). Branches stay local.
+- **Form:** "One form, then bed", https://claude.ai/artifact/86DL4MbPK3B1hNL8fddr4p (coding-projects-eb's, answered
+  06:43 UTC). Q23 and Q24 are spent; read first-hand from the page's state-data.
+- **Live calls:** one tonight, AC12 run 3 (4 questions, about $0.22), on its decision record.
 
-## 4 · THE INSTRUMENTS
 
-In `.autodev/foreman/2026-11-17/instruments/` on the main checkout (untracked, local): `bigstep.sh` (one big step
-machine-wide, a memory floor, nice 19 and idle I/O, a 150 s back-off after any release), `clear.py` (removes scratch
-by exact path, only what was born today), `rederive.sh`, `push-scan.sh`, `safe-send.sh`, `watch-seats.mjs` (also
-flags a question asked without a marker; persists its offsets), `meter-read.sh` and `meter-loop.sh`. **Before
-reusing them, edit `clear.py`'s `ROOTS` and `TODAY_BOOT`, and the `/tmp/fmv-…` and run-folder paths.** What each one
-refuses, and why, is in the appendix of the run folder's `RESUME.md`. Seat bt-ui's own instruments are in
-`.autodev/foreman/2026-11-17/seat-bt-ui-instruments/`.
+## 4 · THE INSTRUMENTS (`.autodev/foreman/2026-11-25/instruments/`, untracked by design)
+
+| tool | refuses / does |
+|---|---|
+| `bigstep.sh <who> any -- <cmd>` | One big step through tonight's three machine-wide slots: A, B, then C (C only at load under 12 and 12 GB available; none under 8 GB; a "quiet" A blocks B and C). Refuses under 15 GB free disk. Runs the command at nice 19, idle I/O, headless, in a 6G no-swap scope. 150 s back-off after this shop's own release. Only a dead pid's lock is renamed aside; one with no pid file is never touched. **Edit it only by writing a new file and renaming it in:** an in-place edit changes what a waiting bash reads. Re-point `RUNF` for a new run. |
+| `gate.sh <ref> <label> [labels]` | The foreman's own check of an exact head: build, typecheck, lint, the full unit suite, then `host` and `screen` with `--code-version 1.145.2`. It runs in a `git archive` copy that links only into the shared store, with `../repo-tour` linked beside it and TMPDIR beside the copy. Writes `foreman-checks/<label>.log` and `-unit/-host/-screen.out`. |
+| `accepts-ga35.py [--write]` | Drafts uat.md and release.md for accepted tickets, each citing the ticket's OWN tests in the CI log. It never overwrites an existing file. |
+| `clear.py <abs path>…` | Removes scratch by exact path only: under the run's scratch root, born after tonight's boot, never a glob or a root. |
+| `push-scan.sh [ref]` | Before any push: the owner's first name, emails, `/home/` paths, token shapes, and tracked ledger files in the outgoing messages and patches. |
+| `safe-send.sh <seat> <file>` | `seat send` with delivery proof, refused while a prompt is open. |
+| `watch-seats.mjs` | For a Monitor: FOREMAN:/STALLED: lines, unmarked asks, idles, prompts, the meter (coordinator's usage.log), and disk under 18 GB. |
+
+**Known gaps in them:** `watch-seats.mjs` can miss a question phrased another way; `bigstep.sh`'s 30 s retry loses
+races to shops that retry faster, which is fair under the rule but slow; `gate.sh` reports a root-hook abort as
+"1 failing" until T-191 lands (read the count).
 
 ## 5 · THE SHAPE OF THE RUN
 
-- Three seats on `opus` (claude-opus-5-5 by their transcripts), effort max, nice 19 from 17:36. All closed. Each
-  resumes with `claude --resume <id>` in its tree:
-  - **bt-ui** `2167d1aa-2f31-4b37-a524-b2d3389c85a0`, in `VSCode-LLM-Tutorial-bt-ui`: T-72, T-91, T-141, T-120, T-152,
-    T-122, T-154, T-73.
-  - **bt-engine** `8f08d029-56e8-4c5b-8a88-b3a2f2eceb86`, in `VSCode-LLM-Tutorial-bt-engine`: T-22, T-61, then T-23 next.
-  - **bt-guard** `2bf92f33-f030-4ce8-85dc-12c3a950e07a`, in `VSCode-LLM-Tutorial-bt-polish`: T-92, T-140 and the
-    release, T-171, T-121, T-110's Start half.
-- The release worktree `VSCode-LLM-Tutorial-bt-release` was removed at the wind-down; its branch `feature/T-140-release`
-  is merged and kept. Re-cutting a release: `node scripts/release-draft.mjs <main sha>` prints the draft command;
-  `--verify-draft` checks the draft's asset byte for byte.
-- Run folder: `.autodev/foreman/2026-11-17/`, with `MVP.md`, `log.md` (every decision with its time), `decisions/`,
-  `briefs/` (every message sent), `foreman-checks/` (every re-derive and CI log) and `report-input.md`.
-- **Real VS Code 1.145.2 lives in `VSCode-LLM-Tutorial-bt-t30/.vscode-test/`**; the other trees link to it. Keep that tree.
+- **Two fresh seats** on `opus` (Opus 5.5), effort max. Each ran in its own systemd scope (8G, no swap,
+  OOMPolicy=continue), headless, with TMPDIR in the run's scratch:
+  - **bt-engine** `a2bf730a-776b-4453-8c0b-9bcb99957982`, in `VSCode-LLM-Tutorial-bt-engine`: T-23, T-90 (refine,
+    build, run 3), T-182, T-191.
+  - **bt-ui** `eaf85a0c-6d54-42bc-a819-ee5ed31efd5d`, in `VSCode-LLM-Tutorial-bt-ui`: T-172, T-50, T-123, T-193.
+  - Each resumes with `claude --resume <id>` in its tree. The Nov 17 seats' contexts (430-450K tokens) were not resumed.
+- **Run folder** `.autodev/foreman/2026-11-25/`: `log.md` (every decision with its time), `decisions/` (go-ahead
+  quotes, freezes, rulings), `briefs/` (every message sent), `foreman-checks/` (every gate log and GitHub CI log),
+  `instruments/`. The decision trace is `.autodev/foreman/decisions.jsonl`.
+- **The shared store** `~/.cache/foreman-shared/VSCode-LLM-Tutorial/` (made tonight) holds:
+  - `npm-00b09a02df37/node_modules`;
+  - `vscode-test/vscode-linux-x64-1.145.2`, the real VS Code, moved there from bt-t30's tree;
+  - the `repo-tour` link.
+  A wind-down never cleans it.
+- **Disk (step 10):** the run's six gate copies were each cleared as their results were recorded. At the wind-down the
+  run's scratch folder `~/foreman-scratch/2026-11-25-burn-fm-vscode/` went too (536 MB, two reviewer and fixture git copies
+  inside it, after both seats confirmed their evidence was copied out). Its `COPIES` list and the selftest log are in
+  `foreman-checks/`. Run use at the end: 0.0 MB; 57.8 GB free. The shared store stays.
+- **The board:** `node ~/.claude/plugins/cache/autodev-marketplace/autodev/0.53.0/scripts/tracker.mjs status`.
 
 ## 6 · STATE, PASTED FROM THE AUDIT
 
-Run at 22:18 MST, after every seat was closed and the disk step was done. `dirty:1` is `kb/CURRENT-WORK.md` (the
-tracker's rewrite), committed with this file. `T-61-before-rebase-2026-11-17` is a local ref kept on purpose, so the
-old SHAs in T-61's evidence still resolve. The scratchpad instruments listed belong to another foreman's session (GUTS),
-not this run's.
+Run at 04:52 MST, after both seats were idle and before the panes closed. Every gate under "IN FLIGHT" belongs to another
+shop (GIMS, GRAMS), not this run. `dirty:1` is `kb/CURRENT-WORK.md` (the tracker's rewrite), committed with this file.
+Local-only branches: `feature/T-193-every-press-takes-the-state` (parked on purpose, §2), and from earlier runs
+`T-61-before-rebase-2026-11-17` (kept so T-61's old SHAs resolve) and `feature/T-8-package`. Tonight's other branches are merged.
 
 ```
-── GATES / LONG RUNS STILL IN FLIGHT ──
-  none running (a bash shell merely WAITING on one does not count)
-── UNCOMMITTED / UNPUSHED, PER REPO ──
+── GATES / LONG RUNS STILL IN FLIGHT ─────────────────────────────────────────
+  (6 processes, every one another shop's gate or suite; none of this run's. Their command lines are in the run folder's untracked copy.)
+  ^ LET THESE FINISH, or record the SHA + command + 'killed, not failed'.
+
+── UNCOMMITTED / UNPUSHED, PER REPO ─────────────────────────────────────────
+  UNTRACKED is where work DIES: a ledger-on-disk is untracked until staged, and a
+  commit-count check reports clean over it. On this audit's first real use the repo
+  showed unpushed:0 with NINE ticket files untracked. Commit your own, then push.
+  tracked-dirty you did NOT write belongs to a peer session: NAME it, never commit it.
   VSCode-LLM-Tutorial            [main] dirty:1   untracked:0   unpushed:0
-── BRANCHES THAT EXIST ONLY ON THIS DISK ──
+
+── BRANCHES THAT EXIST ONLY ON THIS DISK (every local branch, not just the checked-out one) ─────────────────────────────────────────
   T-61-before-rebase-2026-11-17         8 commit(s)  <-- NO REMOTE COUNTERPART, exists only on this disk
+  feature/T-193-every-press-takes-the-state    3 commit(s)  <-- NO REMOTE COUNTERPART, exists only on this disk
   feature/T-8-package                   1 commit(s)  <-- NO REMOTE COUNTERPART, exists only on this disk
-  Stash entries ... 0 entry(s)
-── SEAT HOLDS ──
+  NOT SEEN: refs/remotes is this disk's CACHED belief about the remote, as of the last fetch.
+  This contacted nothing. A branch deleted on the server still reads as backed up here.
+  Stash entries are on no remote and are reachable from no branch, so no count above includes
+  them: 0 entry(s), and the stack is shared across worktrees.
+
+── PIN vs MAIN (an organ ahead of its pin is a gap someone will 'fix') ─────────────────────────────────────────
+
+── ATTESTATIONS (bare audit: runs nothing) ─────────────────────────────────────────
+  (no repin_guard.py here)
+
+── SEAT HOLDS — every one of these must be GONE before the panes close ─────────────────────────────────────────
   none (good)
-── WORKER PANES ──
+
+── WORKER PANES ─────────────────────────────────────────
   no w-* sessions
-── INSTRUMENTS STILL ONLY IN A SCRATCHPAD ──
-  (another foreman's session: GUTS)
-── OPERATOR GATES STILL OPEN ──
-  go-aheads recorded: 33
+
+── INSTRUMENTS STILL ONLY IN A SCRATCHPAD — these die with the session ─────────────────────────────────────────
+  none found (either already persisted, or look harder)
+
+── OPERATOR GATES STILL OPEN ─────────────────────────────────────────
+  go-aheads recorded: 39
   grants recorded:    0  (0 is fine if that was decided)
+  --> list tickets waiting on a human gate with the tracker, and put the FORM URL in RESUME
+
+── done. Paste this whole block into RESUME, then act on every <-- marker. ──
 ```
 
 ## 7 · THE BOARD
 
-- **Published:** v0.1.0 at `1656cf9`.
-- **Landed and pushed today, in order:** T-72 `954d7a0`, T-92 `bfda586`, T-91 `ff48dff`, T-141 `b00d38d`, T-140
-  `728c584`, T-120 `1656cf9`, T-152 `eb830c3`, T-22 `e35ba56`, T-171 `59aeae9`, T-122 `2dfdfaa`, T-154 `34ba7f5`, T-121
-  `f8c185c`, T-110 (Start half) `e6964c4`, T-61 `a491fb0`, T-73 `45fdfd5`. All 15 are at `uat`.
-- **Closed today** (accepted on the owner's evening-form Q4, GA-30): T-51, T-71, T-83, T-70, T-130, T-131.
-- **Filed today:** T-140, T-141, T-150, T-151, T-152, T-153, T-154, T-160, T-161, T-162, T-170, T-171.
-- **Open:** T-23 (`queue`); 18 at `intake`, listed in §2.
+- **Landed and pushed tonight**, each at `uat`, each green on GitHub on every step:
+
+  | ticket | merge | CI run |
+  |---|---|---|
+  | T-172 | `4995620` | 45793871860, with T-23 |
+  | T-23 | `9a13594` | 45793871860 |
+  | T-50 | `6e54baa` | 45801401697 |
+  | T-182 | `2469c3a` | 45804230048 |
+  | T-123 | `1ff1f49` | 45807869592 |
+  | T-90 | `b55f71b` | 45811185941 |
+
+  | T-191 | `f85a72c` | 45814070930 |
+- **Accepted tonight** on GA-35, now at `monitor`: T-72, T-92, T-91, T-141, T-140, T-120, T-22, T-152, T-171, T-122,
+  T-154, T-121, T-61, T-110 (its Start half) and T-73.
+- **Filed tonight:** T-172, T-180, T-181, T-182, T-190 (closed as a duplicate of T-151), T-191, T-192, T-193.
+  **Rewound:** T-193, to `refine`.
+- **Tests on `main` `f85a72c`:** unit 2619, host 102, screen 50 (CI 45814070930).
 
 ## 8 · WHAT THIS RUN LEARNED
 
-The release was cut twice. A review of a later ticket found a one-click link a planted marker could still draw, at the
-very commit the first draft pointed at: "every gate green" and "the MVP's promise kept" are different claims, and only
-re-reading the promise catches the gap. And a test label skipped because "nothing it draws changed" turned main red
-within the hour, so run every label a change lives in.
-
-## Cleanup for the owner (nothing below was deleted)
-
-*Carried from 2026-11-11, untouched:*
-- Local branches merged into `main` and kept: `feature/T-51-plan-ends`, `-T-70-…`, `-T-71-…`, `-T-83-…`, `-T-130-…`,
-  `-T-131-install-logs`.
-- In `.autodev/reviews/`: `T-71-recheck-stopped-2026-11-10.md` and `T-22-rereview-partial-2026-11-10.md` (with its
-  `-drives/`).
-- In the worktrees, gitignored: `VSCode-LLM-Tutorial-bt-engine/build-tutorials-0.0.1.vsix`, its `vendor/` and
-  `.scratch/` folders from Nov 10-11; `VSCode-LLM-Tutorial-bt-polish/.scratch/vscode-test.pinned.mjs`, its `vendor/`
-  and an empty `test/screen-diag/`.
-
-*Added today:*
-- `VSCode-LLM-Tutorial-bt-ui/.vscode-test/vscode-linux-x64-1.145.0`: a real 178 MB VS Code install from Nov 5. It
-  slows T-13's scan in that tree (T-151), and bt-polish links to it.
-- Local branches merged into `main` today and kept: `feature/T-72-…`, `-T-92-…`, `-T-91-…`, `-T-141-…`, `-T-140-release`,
-  `-T-120-…`, `-T-152-…`, `-T-22-the-replan`, `-T-171-…`, `-T-122-…`, `-T-154-…`, `-T-121-…`, `-T-110-…`, `-T-61-…`,
-  `-T-73-…`; and the local ref `T-61-before-rebase-2026-11-17`.
-- In the coordinator's run folder: this run's `bigstep.lock.released-*-fm-vscode-llm-tutorial-*` lock history.
+- **A shared slot is fair only if the wait is the releaser's.** Tonight's first script also backed off after other
+  foremen's releases, and lost every gap for 30 minutes.
+- **Two tickets that share a file can be gated once, as their merged tree,** with each merge's tree checked against
+  it. One gate covered two landings exactly.
+- **A fix shape the foreman picks to save time can cost the user more than the bug it fixes.** T-193's blind review
+  caught it before it landed.

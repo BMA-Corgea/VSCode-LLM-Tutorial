@@ -7,11 +7,12 @@ here and found via the reference table below.
 
 ## Live edge
 
-> **The MVP run of 2026-11-17 ended cleanly at 75% of the week: read [`kb/RESUME.md`](RESUME.md) first.**
-> **v0.1.0 is public** (GitHub Releases, tag `v0.1.0` at `1656cf9`). Fifteen tickets landed and are pushed, and `main`
-> is green on GitHub at `45fdfd5`. The replan (T-22) and its safety rules (T-61) are on `main` but not in v0.1.0.
-> Fifteen tickets wait at `uat` for the owner's accept. This note supersedes "Where that stands" and "Waiting on"
-> below, which still describe September.
+> **The burn run of 2026-11-25/26 ended cleanly at 94% of the week: read [`kb/RESUME.md`](RESUME.md) first.**
+> Seven tickets landed and are pushed, each green on GitHub on every step. They are T-23, T-172, T-50, T-182, T-123,
+> T-90 and T-191; `main` is `f85a72c` (unit 2619, host 102, screen 50). All seven wait at `uat` for the owner's accept.
+> The fifteen of Nov 17 were accepted on the owner's form. **v0.1.0 (`1656cf9`) is still the only release.** `main` now
+> carries the re-plan with its safety rules for the next one, which is the owner's call. This note supersedes "Where
+> that stands" and "Waiting on" below, which still describe September.
 
 <!-- What is in motion right now: one line per active ticket/effort —
      what, why, where it stands, what is next. Never pruned while live.
@@ -54,47 +55,54 @@ that undo and the deferred replan diff need the same substrate.
 - **T-18** (feature) — Asking before showing — the decision comes before its code in a Mode A walk — intake
 - **T-20** (feature) — The idea path — the start screen's idea box builds a Mode A plan — intake
 - **T-60** (bug) — A Claude reply's input token count leaves out cached input — intake
-- **T-50** (bug) — A press from a stale step page acts on the step the learner moved to, on every … — intake
-- **T-22** (feature) — The replan — after a divergence the remaining steps follow the learner's choice — uat
+- **T-22** (feature) — The replan — after a divergence the remaining steps follow the learner's choice — monitor
 - **T-81** (bug) — The unit and screen suites leave about 390 temp folders per run in /tmp and nev… — monitor
 - **T-40** (feature) — Codicons in the webviews, and waiting states that move — monitor
 - **T-80** (bug) — T-15's folder-picker screen test fails on clean main: the press after a failed … — monitor
 - **T-71** (bug) — After a failed build the same form is refused as 'not empty', with no word that… — monitor
 - **T-100** (bug) — Every vscode-test host run leaves a dead vscode-git-*.sock in XDG_RUNTIME_DIR — intake
 - **T-70** (bug) — Cancel during 'asking about each decision…' does not stop the model calls — the… — monitor
-- **T-72** (bug) — A .gitattributes committed as a symlink to /dev/zero makes repo-tour's read end… — uat
+- **T-72** (bug) — A .gitattributes committed as a symlink to /dev/zero makes repo-tour's read end… — monitor
 - **T-82** (bug) — CI has been red since Sep 8: a newer git (2.56) no longer prints the index.lock… — monitor
 - **T-52** (feature) — The Start form's fields: the theme's placeholder colour and focus outline — monitor
-- **T-90** (feature) — A symbol press rewrites its whole file from the decision alone: show the code q… — intake
 - **T-93** (bug) — A re-plan question cancelled in flight is paid for twice: its late answer is ne… — intake
 - **T-94** (techdebt) — Derived trees: a lifetime cap of 200 files per plan, and orphan trees never pru… — intake
 - **T-111** (techdebt) — native-polish.test.ts's CSS-rule helpers squeeze out every space, so a selector… — intake
 - **T-51** (bug) — Previous and Next at the ends of the plan are enabled and answer nothing — monitor
 - **T-83** (bug) — On GitHub's runner the step panel's Check my work verdict ends below the panel:… — monitor
-- **T-123** (bug) — The step panel's hold (T-83) misses a refusal that comes over 20 s after the pr… — intake
 - **T-130** (bug) — T-30's committed-cache test leans on the core following a link out of the tree — monitor
 - **T-131** (bug) — CI's install-and-activate step fails on VS Code 1.146.0: no exthost.log is prod… — monitor
-- **T-92** (bug) — The dial and the tutor read a taught step's file from an attacker-chosen refere… — uat
-- **T-140** (feature) — A release a stranger can install: the CI-verified .vsix on a draft GitHub relea… — uat
-- **T-141** (bug) — A stranger's first run reads an internal ticket number on the Start form, and l… — uat
-- **T-91** (bug) — The Start build writes request.json and plan.json through a linked .repo-tour/b… — uat
-- **T-61** (feature) — Model-written code runs as the learner: tell them first, and decide which built… — uat
+- **T-92** (bug) — The dial and the tutor read a taught step's file from an attacker-chosen refere… — monitor
+- **T-140** (feature) — A release a stranger can install: the CI-verified .vsix on a draft GitHub relea… — monitor
+- **T-141** (bug) — A stranger's first run reads an internal ticket number on the Start form, and l… — monitor
+- **T-91** (bug) — The Start build writes request.json and plan.json through a linked .repo-tour/b… — monitor
+- **T-61** (feature) — Model-written code runs as the learner: tell them first, and decide which built… — monitor
 - **T-160** (feature) — The tutor, the detour and the Start build hand a repository's content to a prov… — intake
 - **T-170** (bug) — verify:install with no display leaves its virtual display's scratch in TMPDIR o… — intake
 - **T-150** (bug) — A Resume builds the repository a marker file names, on a prompt that names only… — intake
 - **T-161** (feature) — After a symbol press, the file's own file-level question can no longer be chose… — intake
-- **T-120** (bug) — A Resume or Discard the reload declines does nothing and says nothing — uat
+- **T-120** (bug) — A Resume or Discard the reload declines does nothing and says nothing — monitor
 - **T-151** (techdebt) — T-13's subprocess-scan test walks the whole working tree, so a .vscode-test ins… — intake
-- **T-23** (feature) — The walked prefix and the learner's disk — a replan never touches either — queue
-- **T-171** (bug) — A build whose questions to the model all failed says it is done, and the strang… — uat
-- **T-122** (bug) — A reload during a build's clone offers to Resume the previous build's request, … — uat
-- **T-152** (bug) — pressNotificationButton clicks the first 'Build Tutorials' notification, which … — uat
-- **T-73** (bug) — A second Check my work with nothing changed leaves the panel exactly as it was:… — uat
+- **T-23** (feature) — The walked prefix and the learner's disk — a replan never touches either — uat
+- **T-171** (bug) — A build whose questions to the model all failed says it is done, and the strang… — monitor
+- **T-122** (bug) — A reload during a build's clone offers to Resume the previous build's request, … — monitor
+- **T-152** (bug) — pressNotificationButton clicks the first 'Build Tutorials' notification, which … — monitor
+- **T-73** (bug) — A second Check my work with nothing changed leaves the panel exactly as it was:… — monitor
 - **T-153** (bug) — Keyboard focus leaves the pressed button whenever a press repaints the panel — intake
-- **T-154** (bug) — AC6 reads the bookmark the moment the page says Building, but T-122 writes it a… — uat
-- **T-121** (bug) — A build's heartbeat is a wall-clock time compared across clocks: a clock ahead … — uat
+- **T-154** (bug) — AC6 reads the bookmark the moment the page says Building, but T-122 writes it a… — monitor
+- **T-121** (bug) — A build's heartbeat is a wall-clock time compared across clocks: a clock ahead … — monitor
 - **T-162** (feature) — T-61's follow-up: the code review's open notes, and AC9's unanswered question (… — intake
-- **T-110** (bug) — The Start form's checkbox, radios and skin picker show no focus outline under S… — uat
+- **T-110** (bug) — The Start form's checkbox, radios and skin picker show no focus outline under S… — monitor
+- **T-172** (bug) — The Current Step panel's dial radios and skin picker show no focus outline unde… — uat
+- **T-90** (feature) — A symbol press rewrites its whole file from the decision alone: show the code q… — uat
+- **T-180** (feature) — A symbol press asks for the decided lines only and splices them in, so a file p… — intake
+- **T-181** (feature) — A file press is shown the file's contract, not its body; and so is a second pre… — intake
+- **T-50** (bug) — A press from a stale step page acts on the step the learner moved to, on every … — uat
+- **T-192** (bug) — A step whose id the page cannot read back exactly (a CR, a NUL, a non-string id… — intake
+- **T-123** (bug) — The step panel's hold (T-83) misses a refusal that comes over 20 s after the pr… — uat
+- **T-182** (bug) — A code question shows the model a file it builds on that is a link to a credent… — uat
+- **T-193** (bug) — The words refusing a stale press can come back off screen when the current step… — gate
+- **T-191** (techdebt) — Two unit files call setup() at top level, so mocha runs their fixture writes be… — uat
 
 ## Waiting on
 
@@ -132,6 +140,13 @@ that undo and the deferred replan diff need the same substrate.
 - **T-154** — waiting at spec_ready on human:owner since 2026-11-18
 - **T-121** — waiting at spec_ready on human:owner since 2026-11-18
 - **T-110** — waiting at spec_ready on human:owner since 2026-11-18
+- **T-172** — waiting at spec_ready on human:owner since 2026-11-26
+- **T-90** — waiting at spec_ready on human:owner since 2026-11-26
+- **T-50** — waiting at spec_ready on human:owner since 2026-11-26
+- **T-182** — waiting at spec_ready on human:owner since 2026-11-26
+- **T-123** — waiting at spec_ready on human:owner since 2026-11-26
+- **T-193** — waiting at spec_ready on human:owner since 2026-11-26
+- **T-191** — waiting at spec_ready on human:owner since 2026-11-26
 
 
 ## Known landmines (not bugs today; they bite on a named trigger)
@@ -158,6 +173,7 @@ that undo and the deferred replan diff need the same substrate.
 
 <!-- One line per completed item, WITH the why. Newest first. Prune from the
      bottom; the permanent record lives in tickets, events.jsonl, and wiki. -->
+- 2026-11-26 **T-190 CLOSED duplicate** — T-13's subprocess scan reads every source file under the tree root, so in a sea…
 - 2026-11-08 **T-41 COMPLETE** — Move the Skin picker out of the title row, on every webview at once
 - 2026-11-08 **T-19 COMPLETE** — Determinism and the responsiveness test — AC-A1 made runnable
 - 2026-11-08 **T-43 COMPLETE** — T-16's ride-alongs: the tutor box on input tokens, Forget out of the ask row, S…
