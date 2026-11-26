@@ -31,6 +31,7 @@ import { detoursRoot } from '../src/detour/store.js';
 import { Screen, sleep } from './support/screen.js';
 import { writeFixtureTarget } from './unit/walk-fixtures.js';
 import { recordBuiltHere } from './support/built-here.js';
+import { pressOnPage } from './support/press.js';
 
 const STEP_TITLE = 'Build Tutorials: Step';
 const NARRATOR_TITLE = 'Build Tutorials: Detour';
@@ -265,7 +266,7 @@ suite('T-40: VS Code\'s own icons, in the real panels', function () {
     reply(() => Promise.resolve({ text: CANNED_DETOUR, inputTokens: 0, outputTokens: 0, usd: 0, metered: false }));
     const panel = api._walk.panel();
     assert.ok(panel, 'the step view provider is registered');
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     const read = screen.reader<FontReading>(NARRATOR_TITLE, FONTS({ prev: '#btn-detour-prev .codicon', next: '#btn-detour-next .codicon' }));
     const r = await readUntil(read, (x) => !!x.icons['next'] && x.faces[0] === 'loaded');
     assertFontServed('narrator', r);

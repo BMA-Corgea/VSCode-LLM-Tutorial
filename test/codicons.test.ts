@@ -25,6 +25,7 @@ import type { ExtensionApi } from '../src/extension.js';
 import { StartPanel, type StartPanelDeps } from '../src/start/panel.js';
 import { writeFixtureTarget } from './unit/walk-fixtures.js';
 import { recordBuiltHere } from './support/built-here.js';
+import { pressOnPage } from './support/press.js';
 
 const EXTENSION_ID = 'bma-corgea.build-tutorials';
 const REFERENCE_FILES = ['src/parse.ts', 'src/api/routes.ts', 'src/api/render.ts'];
@@ -134,7 +135,7 @@ suite('T-40: each panel grants its webview the icon font and nothing else', func
         availability: () => Promise.resolve({ ok: true, detail: 'a stubbed provider probe' }),
         runLlm: () => Promise.resolve({ text: CANNED_DETOUR, inputTokens: 0, outputTokens: 0, usd: 0, metered: false }),
       });
-      panel.dispatchForTest({ type: 'detour:start' });
+      pressOnPage(panel, { type: 'detour:start' });
       await until('the narrator to open', () => api._walk.narrator()?.webview?.html.includes('id="detour-main"') === true);
       const narrator = api._walk.narrator()?.webview;
       assert.ok(narrator, 'the narrator is open');

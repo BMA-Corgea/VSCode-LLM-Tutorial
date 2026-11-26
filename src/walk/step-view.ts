@@ -1750,6 +1750,14 @@ const CLIENT_SCRIPT = `
   // it is the key the note below is saved under — see the restore guard.
   var mainEl = document.getElementById('step-main');
   var stepId = mainEl ? mainEl.getAttribute('data-step-id') : null;
+  // T-50: every press says which step this page was drawn for, through this one function, and the host refuses a press
+  // from a page the walk has left (src/walk/step-protocol.ts, handleStepMessage). Nothing on this page posts any other way.
+  function press(type, payload) {
+    var message = payload || {};
+    // Read at the press, as T-21's Choose always did: the page's own markup says which step it was drawn for.
+    message.stepId = mainEl ? mainEl.getAttribute('data-step-id') : null;
+    post(type, message);
+  }
 
   // AC5, and ONLY AC5: re-apply what the host already sent us — and what the learner was in
   // the middle of typing — after this view was torn down while hidden
@@ -1947,31 +1955,27 @@ const CLIENT_SCRIPT = `
     if (el) { el.addEventListener(type, handler); }
   }
 
-  on('btn-prev', 'click', function () { post('step:prev', {}); });
-  on('btn-open', 'click', function () { post('step:open', {}); });
-  on('btn-check', 'click', function () { reveal('check'); post('step:check', {}); });
-  on('btn-next', 'click', function () { post('step:next', {}); });
-  // T-21: one button per choosable option, ids choose-0 … choose-N; each posts its option's id
-  // and the step this page was drawn for, both read from escaped attributes (never page-assembled
-  // markup). The host compares the step and refuses in words when it has moved on, because every
-  // step of a real plan has the same option ids.
+  on('btn-prev', 'click', function () { press('step:prev', {}); });
+  on('btn-open', 'click', function () { press('step:open', {}); });
+  on('btn-check', 'click', function () { reveal('check'); press('step:check', {}); });
+  on('btn-next', 'click', function () { press('step:next', {}); });
+  // T-21: one button per choosable option, ids choose-0 … choose-N; each posts its option's id, read
+  // from an escaped attribute (never page-assembled markup), and press() adds the step this page was
+  // drawn for, as it does for every press (T-50).
   for (var ci = 0; ci < ${MAX_OPTIONS_RENDERED}; ci++) {
     (function (button) {
       if (!button) { return; }
       button.addEventListener('click', function () {
         reveal('choice');
-        post('step:choose', {
-          optionId: button.getAttribute('data-option-id'),
-          stepId: mainEl ? mainEl.getAttribute('data-step-id') : null,
-        });
+        press('step:choose', { optionId: button.getAttribute('data-option-id') });
       });
     })(document.getElementById('choose-' + ci));
   }
   // Only on the page while the offer stands (see reproduceHtml); \`on\` is null-safe, so the
   // rest of the time this line hooks nothing rather than needing a condition of its own.
-  on('btn-reproduce', 'click', function () { post('reproduce:run', {}); });
+  on('btn-reproduce', 'click', function () { press('reproduce:run', {}); });
   // T-22: on the page only while a re-plan runs; \`on\` is null-safe the rest of the time.
-  on('btn-replan-cancel', 'click', function () { post('replan:cancel', {}); });
+  on('btn-replan-cancel', 'click', function () { press('replan:cancel', {}); });
 
   // ── T-6: the tutor ────────────────────────────────────────────────────────────────────
 
@@ -1999,14 +2003,14 @@ const CLIENT_SCRIPT = `
     revealKey = 'tutor';
     revealAt = Date.now();
     persist();
-    post('tutor:ask', { text: text });
+    press('tutor:ask', { text: text });
   }
 
   on('btn-tutor-ask', 'click', askTutor);
-  on('btn-tutor-cancel', 'click', function () { reveal('tutor'); post('tutor:cancel', {}); });
+  on('btn-tutor-cancel', 'click', function () { reveal('tutor'); press('tutor:cancel', {}); });
   // The same message from the line about an ask on ANOTHER step: the host's cancel goes
   // through the ledger and stops every live request, so one message is the whole control.
-  on('btn-tutor-cancel-elsewhere', 'click', function () { reveal('tutor'); post('tutor:cancel', {}); });
+  on('btn-tutor-cancel-elsewhere', 'click', function () { reveal('tutor'); press('tutor:cancel', {}); });
   // T-43 (code review F1): this button is now on the keyboard route into the box, and it deletes
   // somebody's own words with no way back. So the first press asks, by changing what the button
   // says, and the second does it; leaving the button takes the question back.
@@ -2020,7 +2024,7 @@ const CLIENT_SCRIPT = `
     }
     forgetArmed = false;
     reveal('tutor');
-    post('tutor:clear', {});
+    press('tutor:clear', {});
   });
   on('btn-tutor-clear', 'blur', function () {
     forgetArmed = false;
@@ -2033,13 +2037,13 @@ const CLIENT_SCRIPT = `
   // Each of these is on the page only in the state it belongs to (see detourHtml); \`on\` is
   // null-safe, so the rest of the time these lines hook nothing rather than needing a
   // condition of their own — the same shape \`btn-reproduce\` above uses.
-  on('btn-detour-start', 'click', function () { reveal('detour'); post('detour:start', {}); });
-  on('btn-detour-regenerate', 'click', function () { reveal('detour'); post('detour:regenerate', {}); });
-  on('btn-detour-back', 'click', function () { reveal('detour'); post('detour:back', {}); });
+  on('btn-detour-start', 'click', function () { reveal('detour'); press('detour:start', {}); });
+  on('btn-detour-regenerate', 'click', function () { reveal('detour'); press('detour:regenerate', {}); });
+  on('btn-detour-back', 'click', function () { reveal('detour'); press('detour:back', {}); });
   // The same \`tutor:cancel\` the ask uses: the host's cancel goes through the ledger and stops
   // every live request, and a detour being written is one of them. One message is the whole
   // control, exactly as it is for the ask-on-another-step line.
-  on('btn-tutor-cancel-detour', 'click', function () { reveal('detour'); post('tutor:cancel', {}); });
+  on('btn-tutor-cancel-detour', 'click', function () { reveal('detour'); press('tutor:cancel', {}); });
 
   // Enter sends, Shift+Enter makes a newline — sql-gauntlet's pattern, which the owner asked
   // for by name. Every other key falls straight through, so nothing here interferes with
@@ -2062,7 +2066,7 @@ const CLIENT_SCRIPT = `
   });
 
   ['manual', 'scaffolded', 'automated'].forEach(function (dial) {
-    on('dial-' + dial, 'change', function () { post('dial:set', { dial: dial }); });
+    on('dial-' + dial, 'change', function () { press('dial:set', { dial: dial }); });
   });
 
   var skinpick = document.getElementById('skinpick');
@@ -2073,7 +2077,7 @@ const CLIENT_SCRIPT = `
       // the host's only job is to persist the choice for the NEXT time this page opens.
       if (!v || v === 'system') { document.documentElement.removeAttribute('data-theme'); }
       else { document.documentElement.setAttribute('data-theme', v); }
-      post('skin:set', { skin: v });
+      press('skin:set', { skin: v });
     });
   }
 

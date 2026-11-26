@@ -521,12 +521,13 @@ function currentFileOf(d: StepLike, file: string, referenceRoot: string, derived
 /**
  * What a code question is shown of a file it may build on: what this press has written for it, else the
  * file as it stands. Never a file the reproduce copy refuses to ship (`taughtFileWithheld`: credentials, keys,
- * agent configuration): it is not shipped to a model either (T-22's security review, F3).
+ * agent configuration): it is not shipped to a model either (T-22's security review, F3). Asked by the real name behind
+ * a link too, as the tutor and the reproduce copy ask: a link named like code to a credentials file is the credentials
+ * file (T-92; T-182, from T-90's review, MF2).
  */
 function shownContent(file: string, written: ReadonlyMap<string, string>, contentOf: (file: string) => string, referenceRoot: string): { content?: string } {
   const own = written.get(file);
   if (own !== undefined) return { content: own };
-  // By its real name too: a link named like code to a credentials file is the credentials file (the review of T-90, MF2).
   return taughtFileWithheld(referenceRoot, file) === null ? { content: contentOf(file) } : {};
 }
 
