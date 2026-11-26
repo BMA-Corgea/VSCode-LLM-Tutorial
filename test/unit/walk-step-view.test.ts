@@ -216,7 +216,7 @@ function recordingEffects(): { effects: StepEffects; asked: string[] } {
     returnFromDetour: () => undefined,
     persistDial: () => undefined,
     choose: () => undefined,
-    refuseStaleChoice: () => undefined,
+    refuseStalePress: () => undefined,
     cancelReplan: () => undefined,
     persistSkin: () => undefined,
     ask: (text) => { asked.push(text); },
@@ -990,7 +990,8 @@ function buildFakeDom(saved?: unknown) {
     setState: (s: unknown) => states.push(s),
   });
 
-  return { elements, fakeDocument, fakeWindow, windowListeners, posted, states, docAttrs, acquireVsCodeApi };
+  /** T-50: the step the page was drawn for, as `runScript` copies it out of the markup: every press carries it. */
+  return { elements, fakeDocument, fakeWindow, windowListeners, posted, states, docAttrs, acquireVsCodeApi, pageStep: null as string | null };
 }
 
 /**
@@ -1013,6 +1014,7 @@ function runScript(dom: ReturnType<typeof buildFakeDom>, state: StepViewState): 
   const idMatch = /<main id="step-main" data-step-id="([^"]*)"/.exec(html);
   assert.ok(idMatch, 'the page should stamp the step id the script keys its note by');
   dom.elements.get('step-main')!.setAttribute('data-step-id', idMatch[1]!);
+  dom.pageStep = idMatch[1]!;
 
   const noteMatch = /<div class="note" id="step-note">([\s\S]*?)<\/div>/.exec(html);
   assert.ok(noteMatch, 'the page should render the note node');
@@ -1088,7 +1090,7 @@ suite('the step panel\'s client script, actually executed against a fake DOM (AC
     for (const [i, [id, type]] of buttons.entries()) {
       assert.equal(dom.posted[i]!.type, type, `${id} posts ${type}`);
       // Through the REAL parser, so a payload shape drift fails here, not in a live webview.
-      assert.deepEqual(parseStepMessage(dom.posted[i]), { type }, `the host accepts what ${id} sent`);
+      assert.deepEqual(parseStepMessage(dom.posted[i]), { type, payload: { stepId: dom.pageStep } }, `the host accepts what ${id} sent`);
     }
   });
 
@@ -1098,8 +1100,8 @@ suite('the step panel\'s client script, actually executed against a fake DOM (AC
       runScript(dom, stateAt('st-2-file-parse'));
       dom.elements.get(`dial-${dial}`)!.dispatch('change');
 
-      assert.deepEqual(dom.posted, [{ type: 'dial:set', payload: { dial } }]);
-      assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'dial:set', payload: { dial } });
+      assert.deepEqual(dom.posted, [{ type: 'dial:set', payload: { dial, stepId: dom.pageStep } }]);
+      assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'dial:set', payload: { dial, stepId: dom.pageStep } });
     }
   });
 
@@ -1111,8 +1113,8 @@ suite('the step panel\'s client script, actually executed against a fake DOM (AC
     dom.elements.get('skinpick')!.dispatch('change');
 
     assert.equal(dom.docAttrs.get('data-theme'), 'dark', 'no host round-trip needed to see the skin');
-    assert.deepEqual(dom.posted, [{ type: 'skin:set', payload: { skin: 'dark' } }]);
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'skin:set', payload: { skin: 'dark' } });
+    assert.deepEqual(dom.posted, [{ type: 'skin:set', payload: { skin: 'dark', stepId: dom.pageStep } }]);
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'skin:set', payload: { skin: 'dark', stepId: dom.pageStep } });
   });
 
   test('picking "system" REMOVES data-theme rather than setting it to the string "system"', () => {
@@ -1124,7 +1126,7 @@ suite('the step panel\'s client script, actually executed against a fake DOM (AC
     dom.elements.get('skinpick')!.dispatch('change');
 
     assert.equal(dom.docAttrs.has('data-theme'), false);
-    assert.deepEqual(dom.posted, [{ type: 'skin:set', payload: { skin: 'system' } }]);
+    assert.deepEqual(dom.posted, [{ type: 'skin:set', payload: { skin: 'system', stepId: dom.pageStep } }]);
   });
 
   test('the reproduce offer\'s button posts reproduce:run, and the host accepts it (AC6)', () => {
@@ -1132,11 +1134,11 @@ suite('the step panel\'s client script, actually executed against a fake DOM (AC
     runScript(dom, stateAt('st-1-shape-src', { reproduce: { count: 12, done: false } }));
     dom.elements.get('btn-reproduce')!.dispatch('click');
 
-    assert.deepEqual(dom.posted, [{ type: 'reproduce:run', payload: {} }]);
+    assert.deepEqual(dom.posted, [{ type: 'reproduce:run', payload: { stepId: dom.pageStep } }]);
     // Through the REAL parser, so a drift between what the button sends and what the host
     // accepts fails here rather than silently, in a webview, on the one control that writes
     // files into the learner's folder.
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'reproduce:run' });
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'reproduce:run', payload: { stepId: dom.pageStep } });
   });
 
   test('with no offer on the page there is no button to click, and the script still loads', () => {
@@ -1154,7 +1156,7 @@ suite('the step panel\'s client script, actually executed against a fake DOM (AC
     assert.doesNotThrow(() => { runScript(dom, stateAt('st-1-shape-src')); });
 
     dom.elements.get('btn-next')!.dispatch('click');
-    assert.deepEqual(dom.posted, [{ type: 'step:next', payload: {} }], 'and the rest of the page is still wired');
+    assert.deepEqual(dom.posted, [{ type: 'step:next', payload: { stepId: dom.pageStep } }], 'and the rest of the page is still wired');
   });
 
   test('an inbound step:note writes the reply into the note node (AC5)', () => {
@@ -1239,11 +1241,11 @@ suite('the tutor\'s own client script, executed against the fake DOM (AC2, AC4, 
     dom.elements.get('tutor-input')!.value = 'Why not keep it inline?';
     dom.elements.get('btn-tutor-ask')!.dispatch('click');
 
-    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: 'Why not keep it inline?' } }]);
+    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: 'Why not keep it inline?', stepId: dom.pageStep } }]);
     // Through the REAL parser, so a drift between what the button sends and what the host
     // accepts fails here rather than silently, in a webview, on the one control that spends
     // the learner's money.
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:ask', payload: { text: 'Why not keep it inline?' } });
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:ask', payload: { text: 'Why not keep it inline?', stepId: dom.pageStep } });
     // NOT emptied. The host can still refuse this press — an unreachable provider, no
     // request.json, a core that will not load, one ask already in flight — and a page that had
     // already thrown the text away would be telling somebody their question was refused beside
@@ -1263,8 +1265,8 @@ suite('the tutor\'s own client script, executed against the fake DOM (AC2, AC4, 
     runScript(dom, stateAt('st-2-file-parse'));
     dom.elements.get('btn-tutor-ask')!.dispatch('click');
 
-    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: '' } }]);
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:ask', payload: { text: '' } });
+    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: '', stepId: dom.pageStep } }]);
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:ask', payload: { text: '', stepId: dom.pageStep } });
   });
 
   test('Enter sends and suppresses the newline; Shift+Enter does neither (sql-gauntlet\'s pattern)', () => {
@@ -1281,7 +1283,7 @@ suite('the tutor\'s own client script, executed against the fake DOM (AC2, AC4, 
 
     const plain = keydown('Enter');
     box.dispatch('keydown', plain.event);
-    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: 'first line' } }]);
+    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: 'first line', stepId: dom.pageStep } }]);
     assert.equal(plain.prevented(), 1, 'the newline Enter would otherwise insert is suppressed');
   });
 
@@ -1315,8 +1317,8 @@ suite('the tutor\'s own client script, executed against the fake DOM (AC2, AC4, 
     runScript(dom, stateAt('st-2-file-parse', { tutor: { thinking: true } }));
     dom.elements.get('btn-tutor-cancel')!.dispatch('click');
 
-    assert.deepEqual(dom.posted, [{ type: 'tutor:cancel', payload: {} }]);
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:cancel' });
+    assert.deepEqual(dom.posted, [{ type: 'tutor:cancel', payload: { stepId: dom.pageStep } }]);
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:cancel', payload: { stepId: dom.pageStep } });
   });
 
   test('with nothing in flight there is no Cancel to click, and the script still loads', () => {
@@ -1331,7 +1333,7 @@ suite('the tutor\'s own client script, executed against the fake DOM (AC2, AC4, 
     assert.doesNotThrow(() => { runScript(dom, stateAt('st-2-file-parse')); });
 
     dom.elements.get('btn-tutor-ask')!.dispatch('click');
-    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: '' } }], 'and the rest of the section is still wired');
+    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: '', stepId: dom.pageStep } }], 'and the rest of the section is still wired');
   });
 
   test('a page with no tutor box at all does not break the script', () => {
@@ -1341,7 +1343,7 @@ suite('the tutor\'s own client script, executed against the fake DOM (AC2, AC4, 
     assert.doesNotThrow(() => { runScript(dom, stateAt('st-2-file-parse')); });
 
     dom.elements.get('btn-next')!.dispatch('click');
-    assert.deepEqual(dom.posted, [{ type: 'step:next', payload: {} }], 'the rest of the page is untouched');
+    assert.deepEqual(dom.posted, [{ type: 'step:next', payload: { stepId: dom.pageStep } }], 'the rest of the page is untouched');
   });
 });
 
@@ -1449,7 +1451,7 @@ suite('the tutor\'s DRAFT survives the repaint that answering causes (AC5)', () 
     dom.elements.get('btn-tutor-ask')!.dispatch('click');
 
     assert.deepEqual(withoutRevealAt(dom.states[dom.states.length - 1]), { stepId: 'st-2-file-parse', note: '', draft: 'why?', reveal: 'tutor' });
-    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: 'why?' } }], 'and the question really was sent');
+    assert.deepEqual(dom.posted, [{ type: 'tutor:ask', payload: { text: 'why?', stepId: dom.pageStep } }], 'and the question really was sent');
   });
 });
 
@@ -2764,8 +2766,8 @@ suite('renderStepHtml — the tutor\'s new controls and what they cost (findings
     }));
     dom.elements.get('btn-tutor-cancel-elsewhere')!.dispatch('click');
 
-    assert.deepEqual(dom.posted, [{ type: 'tutor:cancel', payload: {} }]);
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:cancel' });
+    assert.deepEqual(dom.posted, [{ type: 'tutor:cancel', payload: { stepId: dom.pageStep } }]);
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:cancel', payload: { stepId: dom.pageStep } });
   });
 
   test('an elsewhere line for a step this plan does not have says "another step" rather than a raw id', () => {
@@ -2846,8 +2848,8 @@ suite('renderStepHtml — the tutor\'s new controls and what they cost (findings
     assert.equal(forget.textContent, CLEAR_CONFIRM_LABEL, 'and the press changes what the button says (T-15)');
 
     forget.dispatch('click');
-    assert.deepEqual(dom.posted, [{ type: 'tutor:clear', payload: {} }]);
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:clear' });
+    assert.deepEqual(dom.posted, [{ type: 'tutor:clear', payload: { stepId: dom.pageStep } }]);
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:clear', payload: { stepId: dom.pageStep } });
   });
 
   test('leaving the button takes the question back: the next press only asks again (T-43, code review F1)', () => {
@@ -3004,10 +3006,10 @@ suite('the step panel\'s client script — the detour\'s two buttons', () => {
     runScript(dom, stateAt('st-2-file-parse'));
     dom.elements.get('btn-detour-start')!.dispatch('click');
 
-    assert.deepEqual(dom.posted, [{ type: 'detour:start', payload: {} }]);
+    assert.deepEqual(dom.posted, [{ type: 'detour:start', payload: { stepId: dom.pageStep } }]);
     // Through the REAL parser: a drift between what the button sends and what the host takes
     // is a control that silently does nothing, which is what this pairing exists to catch.
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'detour:start' });
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'detour:start', payload: { stepId: dom.pageStep } });
   });
 
   test('the way out posts detour:back, and the host accepts it', () => {
@@ -3015,8 +3017,8 @@ suite('the step panel\'s client script — the detour\'s two buttons', () => {
     runScript(dom, stateAt('st-2-file-parse'));
     dom.elements.get('btn-detour-back')!.dispatch('click');
 
-    assert.deepEqual(dom.posted, [{ type: 'detour:back', payload: {} }]);
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'detour:back' });
+    assert.deepEqual(dom.posted, [{ type: 'detour:back', payload: { stepId: dom.pageStep } }]);
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'detour:back', payload: { stepId: dom.pageStep } });
   });
 
   test('the detour\'s Cancel posts the SAME tutor:cancel — one control, one message', () => {
@@ -3024,8 +3026,8 @@ suite('the step panel\'s client script — the detour\'s two buttons', () => {
     runScript(dom, stateAt('st-2-file-parse'));
     dom.elements.get('btn-tutor-cancel-detour')!.dispatch('click');
 
-    assert.deepEqual(dom.posted, [{ type: 'tutor:cancel', payload: {} }]);
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:cancel' });
+    assert.deepEqual(dom.posted, [{ type: 'tutor:cancel', payload: { stepId: dom.pageStep } }]);
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'tutor:cancel', payload: { stepId: dom.pageStep } });
   });
 
   test('the script still loads on a page where none of the three is rendered', () => {
@@ -3036,7 +3038,7 @@ suite('the step panel\'s client script — the detour\'s two buttons', () => {
     for (const id of ['btn-detour-start', 'btn-detour-back', 'btn-tutor-cancel-detour']) dom.elements.delete(id);
     assert.doesNotThrow(() => { runScript(dom, stateAt('st-2-file-parse')); });
     dom.elements.get('btn-next')!.dispatch('click');
-    assert.deepEqual(dom.posted, [{ type: 'step:next', payload: {} }], 'and the rest of the page is still wired');
+    assert.deepEqual(dom.posted, [{ type: 'step:next', payload: { stepId: dom.pageStep } }], 'and the rest of the page is still wired');
   });
 });
 
@@ -3490,7 +3492,7 @@ suite('T-22 — what a re-planned step says, and the re-plan while it runs', () 
     runScript(dom, stateAt(ON, { replanning: { stepId: ON, message: 'x' } }));
     dom.elements.get('btn-replan-cancel')!.dispatch('click');
     assert.equal(dom.posted.length, 1, 'the press posts one message');
-    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'replan:cancel' });
+    assert.deepEqual(parseStepMessage(dom.posted[0]), { type: 'replan:cancel', payload: { stepId: dom.pageStep } });
   });
 
   test('the repaint key moves for everything new on the page, or a change is stored and never shown', () => {
@@ -3544,5 +3546,57 @@ suite('T-92: the page says why no reference file is read', () => {
     const shape = { signatures: [], imports: [] };
     assert.notEqual(key({ shape }), key({ shape: { ...shape, refused: 'not read' } }), 'state.shape.refused appearing');
     assert.notEqual(key({ shape: { ...shape, refused: 'not read' } }), key({ shape: { ...shape, refused: 'not read, again' } }), 'state.shape.refused changing');
+  });
+});
+
+// ── T-50: the page's half of the rule ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * T-50: every press the step page posts says which step the page was drawn for, so the host can refuse one from a page
+ * the walk has left. One function on the page does it for every control, so a control added later cannot post around it.
+ */
+suite('T-50: every press the step page posts carries the step the page was drawn for', () => {
+  const STEP = 'st-2-file-parse';
+  /** Every control the script wires, how a person presses it, and the message it posts. */
+  const CONTROLS: Array<{ id: string; event: string; type: string; presses?: number }> = [
+    { id: 'btn-prev', event: 'click', type: 'step:prev' },
+    { id: 'btn-open', event: 'click', type: 'step:open' },
+    { id: 'btn-check', event: 'click', type: 'step:check' },
+    { id: 'btn-next', event: 'click', type: 'step:next' },
+    { id: 'btn-reproduce', event: 'click', type: 'reproduce:run' },
+    { id: 'btn-replan-cancel', event: 'click', type: 'replan:cancel' },
+    { id: 'choose-0', event: 'click', type: 'step:choose' },
+    { id: 'dial-automated', event: 'change', type: 'dial:set' },
+    { id: 'skinpick', event: 'change', type: 'skin:set' },
+    { id: 'btn-tutor-ask', event: 'click', type: 'tutor:ask' },
+    { id: 'btn-tutor-cancel', event: 'click', type: 'tutor:cancel' },
+    { id: 'btn-tutor-cancel-elsewhere', event: 'click', type: 'tutor:cancel' },
+    { id: 'btn-tutor-clear', event: 'click', type: 'tutor:clear', presses: 2 }, // the first press asks (T-43)
+    { id: 'btn-detour-start', event: 'click', type: 'detour:start' },
+    { id: 'btn-detour-regenerate', event: 'click', type: 'detour:regenerate' },
+    { id: 'btn-detour-back', event: 'click', type: 'detour:back' },
+    { id: 'btn-tutor-cancel-detour', event: 'click', type: 'tutor:cancel' },
+  ];
+
+  for (const { id, event, type, presses } of CONTROLS) {
+    test(`${id}, pressed, posts ${type} with the page's step, and the parser keeps it`, () => {
+      const dom = buildFakeDom();
+      dom.elements.set('btn-detour-regenerate', new FakeElement());
+      dom.elements.get('choose-0')!.setAttribute('data-option-id', 'alt-1');
+      dom.elements.get('tutor-input')!.value = 'Why an array?';
+      dom.elements.get('skinpick')!.value = 'dark';
+      runScript(dom, stateAt(STEP));
+      for (let i = 0; i < (presses ?? 1); i++) dom.elements.get(id)!.dispatch(event);
+      const sent = dom.posted.filter((m) => m.type === type);
+      assert.equal(sent.length, 1, `${id} posted ${JSON.stringify(dom.posted)}`);
+      assert.equal((sent[0]!.payload as { stepId?: unknown } | undefined)?.stepId, STEP, `${id}: the press does not say which step its page was drawn for`);
+      const parsed = parseStepMessage(sent[0]) as { payload?: { stepId?: unknown } } | null;
+      assert.equal(parsed?.payload?.stepId, STEP, `${id}: the parser dropped the page's step`);
+    });
+  }
+
+  test('the page posts through one function: its script has no other post call', () => {
+    const calls = [...stepScript().matchAll(/\bpost\(/g)].length;
+    assert.equal(calls, 1, `the step page's script posts ${calls} times outside the one function that says which step it was drawn for`);
   });
 });
