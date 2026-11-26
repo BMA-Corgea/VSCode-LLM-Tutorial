@@ -78,6 +78,7 @@ import { NO_WALK_OPEN_MESSAGE, type ExtensionApi } from '../src/extension.js';
 import { statusText, type PlanLike, type Progress, type StepLike } from '../src/walk/model.js';
 import { NOTHING_TO_ASK_MESSAGE } from '../src/walk/step-protocol.js';
 import { fixturePlan, writeFixtureTarget } from './unit/walk-fixtures.js';
+import { pressOnPage } from './support/press.js';
 
 const EXTENSION_ID = 'bma-corgea.build-tutorials';
 
@@ -447,7 +448,7 @@ suite('the walk drives the real editor (AC3)', () => {
 
     // The panel's own *Open the file* button, through the real message path: the same
     // `fileExists` snapshot that disables it in the markup also gates the effect behind it.
-    panel.dispatchForTest({ type: 'step:open' });
+    pressOnPage(panel, { type: 'step:open' });
     await settle();
     assert.equal(editorFor(missing), undefined, 'nothing should be opened for a file that does not exist');
   });
@@ -722,11 +723,11 @@ suite('the step panel drives the session, and repaints only when the page would 
     const { panel, session } = await openWalk(dir);
     assert.equal(panel.getStateForTest()?.step.id, STEPS.shape, 'a never-walked target opens on step 1');
 
-    panel.dispatchForTest({ type: 'step:check' });
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: '   ' } });
+    pressOnPage(panel, { type: 'step:check' });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: '   ' } });
     const noteOnTheStepItWasMadeOn = panel.getStateForTest()?.note;
 
-    panel.dispatchForTest({ type: 'step:next' });
+    pressOnPage(panel, { type: 'step:next' });
 
     assert.deepEqual(
       [noteOnTheStepItWasMadeOn, panel.getStateForTest()?.note],
@@ -739,7 +740,7 @@ suite('the step panel drives the session, and repaints only when the page would 
       STEPS.file,
       'the panel must hold the step it moved TO — without the identity guard it adopts the handler\'s stale return value and lands a step behind the session, which is an AC5 failure produced by an AC2 message',
     );
-    panel.dispatchForTest({ type: 'step:prev' });
+    pressOnPage(panel, { type: 'step:prev' });
     assert.equal(panel.getStateForTest()?.step.id, STEPS.shape, 'Previous re-enters exactly the same way, and is guarded by the same check');
   });
 
@@ -766,7 +767,7 @@ suite('the step panel drives the session, and repaints only when the page would 
     const painted = panel.webview.html;
     assert.match(painted, new RegExp(`data-step-id="${STEPS.shape}"`), 'the page starts on step 1');
 
-    panel.dispatchForTest({ type: 'dial:set', payload: { dial: 'scaffolded' } });
+    pressOnPage(panel, { type: 'dial:set', payload: { dial: 'scaffolded' } });
 
     assert.equal(
       panel.webview?.html,
@@ -779,14 +780,14 @@ suite('the step panel drives the session, and repaints only when the page would 
       'the host still took the change: what is skipped is the repaint, never the truth',
     );
 
-    panel.dispatchForTest({ type: 'step:next' });
+    pressOnPage(panel, { type: 'step:next' });
     const afterNavigation = panel.webview?.html ?? '';
     assert.notEqual(afterNavigation, painted, 'a real change to what the page shows must still repaint');
     assert.match(afterNavigation, new RegExp(`data-step-id="${STEPS.file}"`));
 
     // Back to the step whose dial was changed while nothing was repainted: this paint is the
     // first one that has to carry it, and it is what proves the skipped repaint lost nothing.
-    panel.dispatchForTest({ type: 'step:prev' });
+    pressOnPage(panel, { type: 'step:prev' });
     assert.match(
       panel.webview?.html ?? '',
       /id="dial-scaffolded"[^>]*\bchecked\b/,
@@ -894,7 +895,7 @@ suite('a target.file that leaves the folder is not openable', () => {
       'statSync follows the link and says "a file"; only realpath says where that file actually is',
     );
 
-    panel.dispatchForTest({ type: 'step:open' });
+    pressOnPage(panel, { type: 'step:open' });
     await settle();
     assert.equal(editorFor(escape), undefined, 'and the panel\'s own Open the file must not open it either');
     assert.equal(editorFor(secret), undefined);
@@ -932,7 +933,7 @@ suite('the step view survives being hidden (AC5)', () => {
     // `test/unit/walk-step-view.test.ts`'s restore tests) but nothing drives it until T-6's
     // tutor. What this test still proves is the half that needs a live host: the STEP and the
     // rest of what the page renders from survive the view being torn down.
-    const reply = panel.dispatchForTest({ type: 'step:check' });
+    const reply = pressOnPage(panel, { type: 'step:check' });
     assert.equal(reply, undefined, 'the real check answers through the session, never as a reply here');
 
     await vscode.commands.executeCommand('workbench.action.closeSidebar');
@@ -952,7 +953,7 @@ suite('the step view survives being hidden (AC5)', () => {
     await goTo(STEPS.handle);
     await vscode.commands.executeCommand(STEP_VIEW_FOCUS);
     await settle();
-    panel.dispatchForTest({ type: 'step:check' });
+    pressOnPage(panel, { type: 'step:check' });
 
     await vscode.commands.executeCommand('workbench.action.closeSidebar');
     await settle();

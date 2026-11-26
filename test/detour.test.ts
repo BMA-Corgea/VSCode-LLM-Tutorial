@@ -54,6 +54,7 @@ import type { WalkSession } from '../src/walk/session.js';
 import { loadPlan, loadProgress } from '../src/walk/store.js';
 import { writeFixtureTarget } from './unit/walk-fixtures.js';
 import { recordBuiltHere } from './support/built-here.js';
+import { pressOnPage } from './support/press.js';
 
 const EXTENSION_ID = 'bma-corgea.build-tutorials';
 
@@ -314,7 +315,7 @@ suite('AC2 — the example opens as real editor tabs, and the workspace is UNCHA
 
     // Through the real panel's real message handler, so what is proved is the wiring that
     // ships rather than a method called directly.
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('the detour to open its tabs', () => detourTabPaths(storage).length >= 3);
 
@@ -361,7 +362,7 @@ suite('AC2 — the example opens as real editor tabs, and the workspace is UNCHA
     await useCore(core);
     await goTo(session, STEP_ID);
 
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('three tabs', () => detourTabPaths(storage).length >= 3);
 
@@ -378,7 +379,7 @@ suite('AC2 — the example opens as real editor tabs, and the workspace is UNCHA
     await useCore(core);
     await goTo(session, STEP_ID);
 
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
 
     assert.equal(sent.length, 1, 'the request really went through the injected runner');
@@ -408,7 +409,7 @@ suite('AC3 — Back to my build closes, deletes, restores; AC4 — and writes th
     const own = path.join(target, 'src', 'parse.ts');
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(own), { preview: false });
 
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('the detour to open', () => detourTabPaths(storage).length >= 3);
 
@@ -421,7 +422,7 @@ suite('AC3 — Back to my build closes, deletes, restores; AC4 — and writes th
     const stepBefore = loadProgress(target, loadPlan(target)).current;
     assert.equal(stepBefore, STEP_ID, 'the walk is on the step the detour was taken from');
 
-    panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(panel, { type: 'detour:back' });
     await session.settled();
     // Both waited for, not only the files: a tab leaves the workbench's own model on its own
     // schedule, so asserting straight after the dispatch would be reading it too early — the
@@ -454,7 +455,7 @@ suite('AC3 — Back to my build closes, deletes, restores; AC4 — and writes th
   test('the transcript records "detour taken: <title>" — in progress.json, as a NOTE (AC4)', async () => {
     const { target, session, panel } = await inADetour();
 
-    panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(panel, { type: 'detour:back' });
     await session.settled();
 
     // AC4's own check is `progress.json`, so it is read back off the disk through the same
@@ -473,7 +474,7 @@ suite('AC3 — Back to my build closes, deletes, restores; AC4 — and writes th
     const build = path.join(target, '.repo-tour', 'build');
     const before = new Set(fs.readdirSync(build));
 
-    panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(panel, { type: 'detour:back' });
     await session.settled();
 
     // The tree hash deliberately excludes `.repo-tour` (see `treeHash`), because AC4 requires
@@ -516,17 +517,17 @@ suite('AC5 — a second detour on the same step makes NO model call', () => {
     await useCore(core);
     await goTo(session, STEP_ID);
 
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('the first detour', () => detourTabPaths(storage).length >= 3);
     assert.equal(sent.length, 1, 'the first press pays for exactly one answer');
 
-    panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(panel, { type: 'detour:back' });
     await session.settled();
     await waitFor('the first detour to close', () => detourTabPaths(storage).length === 0);
 
     // The criterion, measured: not "fewer calls", ZERO.
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('the retake', () => detourTabPaths(storage).length >= 3);
 
@@ -551,15 +552,15 @@ suite('AC5 — a second detour on the same step makes NO model call', () => {
     await useCore(core);
 
     await goTo(session, STEP_ID);
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('the first detour', () => detourTabPaths(storage).length >= 3);
-    panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(panel, { type: 'detour:back' });
     await session.settled();
     await waitFor('it to close', () => detourTabPaths(storage).length === 0);
 
     await goTo(session, 'st-2-file-parse');
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('the second step\'s detour', () => detourTabPaths(storage).length >= 3);
 
@@ -593,11 +594,11 @@ suite('two tutorials in ONE global storage do not serve each other’s examples'
     const first = await countingCore(CANNED_JSON);
     await useCore(first.core);
     await goTo(walkA.session, STEP_ID);
-    walkA.panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(walkA.panel, { type: 'detour:start' });
     await walkA.session.settled();
     await waitFor('tutorial A’s detour', () => detourTabPaths(storage).length >= 3);
     assert.equal(first.sent.length, 1, 'A paid for one answer');
-    walkA.panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(walkA.panel, { type: 'detour:back' });
     await walkA.session.settled();
     await waitFor('A’s detour to close', () => detourTabPaths(storage).length === 0);
 
@@ -608,7 +609,7 @@ suite('two tutorials in ONE global storage do not serve each other’s examples'
     const second = await countingCore(CANNED_JSON);
     await useCore(second.core);
     await goTo(walkB.session, STEP_ID);
-    walkB.panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(walkB.panel, { type: 'detour:start' });
     await walkB.session.settled();
     await waitFor('tutorial B’s detour', () => detourTabPaths(storage).length >= 3);
 
@@ -622,7 +623,7 @@ suite('two tutorials in ONE global storage do not serve each other’s examples'
       'and the two tutorials would have written into ONE directory, so one’s return deletes the other’s files',
     );
 
-    walkB.panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(walkB.panel, { type: 'detour:back' });
     await walkB.session.settled();
   });
 });
@@ -648,22 +649,22 @@ suite('Write a new example — the learner can force a fresh one (code review fi
     await useCore(core);
     await goTo(session, STEP_ID);
 
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('the first detour', () => detourTabPaths(storage).length >= 3);
     assert.equal(sent.length, 1, 'the first press pays');
 
     // AC5 is not weakened by the escape hatch existing: the plain retake is still free.
-    panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(panel, { type: 'detour:back' });
     await session.settled();
     await waitFor('it to close', () => detourTabPaths(storage).length === 0);
-    panel.dispatchForTest({ type: 'detour:start' });
+    pressOnPage(panel, { type: 'detour:start' });
     await session.settled();
     await waitFor('the free retake', () => detourTabPaths(storage).length >= 3);
     assert.equal(sent.length, 1, 'AC5: the retake made a model call');
 
     // …and this one is not free, which is the whole point of it.
-    panel.dispatchForTest({ type: 'detour:regenerate' });
+    pressOnPage(panel, { type: 'detour:regenerate' });
     await session.settled();
     await waitFor('the regenerated example', () => detourTabPaths(storage).length >= 3);
 
@@ -671,7 +672,7 @@ suite('Write a new example — the learner can force a fresh one (code review fi
     assert.equal(panel.getStateForTest()?.detour?.open?.stepId, STEP_ID, 'and the new example is what is open');
     assert.equal(treeHash(target), hashBefore, 'AC2 still holds across a regeneration');
 
-    panel.dispatchForTest({ type: 'detour:back' });
+    pressOnPage(panel, { type: 'detour:back' });
     await session.settled();
   });
 });

@@ -37,7 +37,7 @@ import { DIALS, type Dial } from '../../src/start/request.js';
 import { currentStep, setCurrent, stepDial } from '../../src/walk/model.js';
 import {
   MAX_ASK_TEXT, MAX_OPTION_ID, NOTHING_TO_ASK_MESSAGE, askTooLongMessage, handleStepMessage, parseStepMessage,
-  type StepEffects, type StepViewState,
+  type HandleResult, type InboundMessage, type StepEffects, type StepViewState,
 } from '../../src/walk/step-protocol.js';
 import { fixturePlan, fixtureProgress } from './walk-fixtures.js';
 
@@ -49,8 +49,8 @@ interface Calls {
   persistDial: Array<[string, Dial]>;
   /** T-21: every choice that reached the session, as [step id, option id]. */
   choose: Array<[string, string]>;
-  /** T-21: every press refused for coming from a page drawn for another step, by the host's own current step. */
-  refuseStaleChoice: string[];
+  /** T-21, T-50: every press refused for coming from a page drawn for another step: [the host's own current step, the press]. */
+  refuseStalePress: Array<[string, string]>;
   persistSkin: string[];
   /** T-6: every question that actually reached the session, exactly as it was handed over —
    *  which is how the two refusals below are proved to be refusals and not merely quiet. */
@@ -67,7 +67,7 @@ interface Calls {
 
 function noCalls(): Calls {
   return {
-    goTo: [], openFile: 0, runCheck: 0, reproduce: 0, persistDial: [], choose: [], refuseStaleChoice: [], persistSkin: [], ask: [],
+    goTo: [], openFile: 0, runCheck: 0, reproduce: 0, persistDial: [], choose: [], refuseStalePress: [], persistSkin: [], ask: [],
     cancelAsk: 0, clearConversation: 0, startDetour: 0, regenerateDetour: 0, returnFromDetour: 0, cancelReplan: 0,
   };
 }
@@ -83,7 +83,7 @@ function fakeEffects(): { effects: StepEffects; calls: Calls } {
     reproduce: () => { calls.reproduce += 1; },
     persistDial: (stepId, dial) => { calls.persistDial.push([stepId, dial]); },
     choose: (stepId, optionId) => { calls.choose.push([stepId, optionId]); },
-    refuseStaleChoice: (stepId) => { calls.refuseStaleChoice.push(stepId); },
+    refuseStalePress: (stepId, press) => { calls.refuseStalePress.push([stepId, press]); },
     persistSkin: (name) => { calls.persistSkin.push(name); },
     // The one effect in this protocol that can spend money, and it is a recorder here like
     // every other — nothing in this suite has a provider anywhere near it.
@@ -125,10 +125,22 @@ function stateAt(stepId: string, overrides: Partial<StepViewState> = {}): StepVi
   };
 }
 
+/** A press as a suite below writes it by hand: everything the page sends but the step it was drawn for. */
+type Unstamped = { type: InboundMessage['type']; payload?: Record<string, unknown> };
+
+/**
+ * T-50: a press from the page drawn for `state`'s own step, which is what a real page sends (every press carries the step
+ * its page was drawn for). The suites below are about what each press DOES; which page it came from is T-21's and T-50's
+ * subject, and those suites call `handleStepMessage` with the step they mean.
+ */
+function pressFromItsPage(state: StepViewState, message: Unstamped, effects: StepEffects): HandleResult {
+  return handleStepMessage(state, { ...message, payload: { ...message.payload, stepId: state.step.id } } as InboundMessage, effects);
+}
+
 suite('handleStepMessage — step:next / step:prev (AC2\'s Next and Previous)', () => {
   test('step:next asks the session to go to the next step by ordinal, and does nothing else', () => {
     const { effects, calls } = fakeEffects();
-    const result = handleStepMessage(stateAt('st-2-file-parse'), { type: 'step:next' }, effects);
+    const result = pressFromItsPage(stateAt('st-2-file-parse'), { type: 'step:next' }, effects);
 
     assert.deepEqual(calls.goTo, ['st-3-symbol-handle']);
     assert.equal(calls.openFile, 0);
@@ -137,13 +149,13 @@ suite('handleStepMessage — step:next / step:prev (AC2\'s Next and Previous)', 
 
   test('step:prev asks for the previous step by ordinal', () => {
     const { effects, calls } = fakeEffects();
-    handleStepMessage(stateAt('st-3-symbol-handle'), { type: 'step:prev' }, effects);
+    pressFromItsPage(stateAt('st-3-symbol-handle'), { type: 'step:prev' }, effects);
     assert.deepEqual(calls.goTo, ['st-2-file-parse']);
   });
 
   test('at the LAST step, step:next calls nothing at all — no wraparound, no goTo(null)', () => {
     const { effects, calls } = fakeEffects();
-    const result = handleStepMessage(stateAt('st-4-symbol-render'), { type: 'step:next' }, effects);
+    const result = pressFromItsPage(stateAt('st-4-symbol-render'), { type: 'step:next' }, effects);
 
     assertNothingCalled(calls);
     assert.equal(result.post, undefined);
@@ -151,7 +163,7 @@ suite('handleStepMessage — step:next / step:prev (AC2\'s Next and Previous)', 
 
   test('at the FIRST step, step:prev calls nothing at all either', () => {
     const { effects, calls } = fakeEffects();
-    const result = handleStepMessage(stateAt('st-1-shape-src'), { type: 'step:prev' }, effects);
+    const result = pressFromItsPage(stateAt('st-1-shape-src'), { type: 'step:prev' }, effects);
 
     assertNothingCalled(calls);
     assert.equal(result.post, undefined);
@@ -160,8 +172,8 @@ suite('handleStepMessage — step:next / step:prev (AC2\'s Next and Previous)', 
   test('neither one edits the panel\'s state — the session re-pushes it after the move', () => {
     const { effects } = fakeEffects();
     const state = stateAt('st-2-file-parse');
-    assert.equal(handleStepMessage(state, { type: 'step:next' }, effects).state, state, 'the same object back, not a copy');
-    assert.equal(handleStepMessage(state, { type: 'step:prev' }, effects).state, state);
+    assert.equal(pressFromItsPage(state, { type: 'step:next' }, effects).state, state, 'the same object back, not a copy');
+    assert.equal(pressFromItsPage(state, { type: 'step:prev' }, effects).state, state);
   });
 });
 
@@ -169,7 +181,7 @@ suite('handleStepMessage — step:open', () => {
   test('opens the file once, changes nothing, and posts no reply', () => {
     const { effects, calls } = fakeEffects();
     const state = stateAt('st-2-file-parse');
-    const result = handleStepMessage(state, { type: 'step:open' }, effects);
+    const result = pressFromItsPage(state, { type: 'step:open' }, effects);
 
     assert.equal(calls.openFile, 1);
     assert.deepEqual(calls.goTo, []);
@@ -181,7 +193,7 @@ suite('handleStepMessage — step:open', () => {
 suite('handleStepMessage — step:check really checks now (AC5)', () => {
   test('drives runCheck exactly once, and drives nothing else', () => {
     const { effects, calls } = fakeEffects();
-    handleStepMessage(stateAt('st-3-symbol-handle'), { type: 'step:check' }, effects);
+    pressFromItsPage(stateAt('st-3-symbol-handle'), { type: 'step:check' }, effects);
 
     assert.deepEqual(calls, { ...NOTHING, runCheck: 1 });
   });
@@ -193,7 +205,7 @@ suite('handleStepMessage — step:check really checks now (AC5)', () => {
     // sentence the page would then be showing beside the report it duplicates.
     const { effects } = fakeEffects();
     const state = stateAt('st-3-symbol-handle');
-    const result = handleStepMessage(state, { type: 'step:check' }, effects);
+    const result = pressFromItsPage(state, { type: 'step:check' }, effects);
 
     assert.equal(result.post, undefined, 'no step:note — and in particular no "arrives with T-5"');
     assert.equal(result.state, state, 'the same object back, not a copy with a note bolted on');
@@ -214,7 +226,7 @@ suite('handleStepMessage — reproduce:run (AC6)', () => {
   test('drives reproduce exactly once, changes nothing, and posts no reply', () => {
     const { effects, calls } = fakeEffects();
     const state = stateAt('st-1-shape-src', { reproduce: { count: 12, done: false } });
-    const result = handleStepMessage(state, { type: 'reproduce:run' }, effects);
+    const result = pressFromItsPage(state, { type: 'reproduce:run' }, effects);
 
     assert.deepEqual(calls, { ...NOTHING, reproduce: 1 });
     assert.equal(result.state, state);
@@ -232,7 +244,7 @@ suite('handleStepMessage — reproduce:run (AC6)', () => {
       stateAt('st-1-shape-src', { reproduce: { count: 0, done: false } }),
     ]) {
       const { effects, calls } = fakeEffects();
-      handleStepMessage(state, { type: 'reproduce:run' }, effects);
+      pressFromItsPage(state, { type: 'reproduce:run' }, effects);
       assert.equal(calls.reproduce, 1);
     }
   });
@@ -242,7 +254,7 @@ suite('handleStepMessage — dial:set / skin:set (persist, reply with nothing)',
   test('dial:set persists against the CURRENT step\'s id and posts NO reply', () => {
     const { effects, calls } = fakeEffects();
     const state = stateAt('st-2-file-parse');
-    const result = handleStepMessage(state, { type: 'dial:set', payload: { dial: 'automated' } }, effects);
+    const result = pressFromItsPage(state, { type: 'dial:set', payload: { dial: 'automated' } }, effects);
 
     assert.deepEqual(calls.persistDial, [['st-2-file-parse', 'automated']]);
     assert.equal(result.post, undefined, 'the radio the learner just clicked is already showing — a reply is a second truth');
@@ -252,7 +264,7 @@ suite('handleStepMessage — dial:set / skin:set (persist, reply with nothing)',
   test('every dial position goes through, against whichever step is current', () => {
     for (const dial of DIALS) {
       const { effects, calls } = fakeEffects();
-      handleStepMessage(stateAt('st-4-symbol-render'), { type: 'dial:set', payload: { dial } }, effects);
+      pressFromItsPage(stateAt('st-4-symbol-render'), { type: 'dial:set', payload: { dial } }, effects);
       assert.deepEqual(calls.persistDial, [['st-4-symbol-render', dial]]);
     }
   });
@@ -260,7 +272,7 @@ suite('handleStepMessage — dial:set / skin:set (persist, reply with nothing)',
   test('skin:set updates state.skin, persists it, and posts NO reply', () => {
     const { effects, calls } = fakeEffects();
     const state = stateAt('st-1-shape-src');
-    const result = handleStepMessage(state, { type: 'skin:set', payload: { skin: 'gunmetal' } }, effects);
+    const result = pressFromItsPage(state, { type: 'skin:set', payload: { skin: 'gunmetal' } }, effects);
 
     assert.equal(result.state.skin, 'gunmetal');
     assert.deepEqual(calls.persistSkin, ['gunmetal']);
@@ -272,14 +284,14 @@ suite('handleStepMessage — dial:set / skin:set (persist, reply with nothing)',
 // ── the gate: nothing reaches handleStepMessage unparsed ────────────────────────────────────
 
 suite('replan:cancel — stopping a re-plan (T-22)', () => {
-  test('it parses with nothing in it, and a payload is ignored rather than trusted', () => {
-    assert.deepEqual(parseStepMessage({ type: 'replan:cancel' }), { type: 'replan:cancel' });
-    assert.deepEqual(parseStepMessage({ type: 'replan:cancel', payload: { stepId: 'x' } }), { type: 'replan:cancel' });
+  test('it parses with nothing but the page\'s step, which is kept for T-50\'s check and trusted for nothing else', () => {
+    assert.deepEqual(parseStepMessage({ type: 'replan:cancel' }), { type: 'replan:cancel', payload: { stepId: null } });
+    assert.deepEqual(parseStepMessage({ type: 'replan:cancel', payload: { stepId: 'x', job: 'y' } }), { type: 'replan:cancel', payload: { stepId: 'x' } });
   });
 
   test('it asks the session to stop, and nothing else', () => {
     const { effects, calls } = fakeEffects();
-    handleStepMessage(stateAt('st-2-file-parse'), { type: 'replan:cancel' }, effects);
+    pressFromItsPage(stateAt('st-2-file-parse'), { type: 'replan:cancel' }, effects);
     assert.deepEqual(calls, { ...noCalls(), cancelReplan: 1 });
   });
 });
@@ -304,8 +316,8 @@ suite('step:choose — the learner takes a road (T-21)', () => {
   test('a choice from a page drawn for ANOTHER step never reaches the session — it is refused, on the host\'s step', () => {
     const calls = press({ optionId: 'stream', stepId: 'st-2-file-parse' });
     assert.deepEqual(calls.choose, [], 'a stale page\'s press must not be recorded anywhere');
-    assert.deepEqual(calls.refuseStaleChoice, [HERE], 'answered on the step the host is on; the page\'s id goes no further');
-    assert.deepEqual({ ...calls, refuseStaleChoice: [] }, NOTHING);
+    assert.deepEqual(calls.refuseStalePress, [[HERE, 'step:choose']], 'answered on the step the host is on; the page\'s id goes no further');
+    assert.deepEqual({ ...calls, refuseStalePress: [] }, NOTHING);
   });
 
   for (const [label, stepId] of [
@@ -318,7 +330,7 @@ suite('step:choose — the learner takes a road (T-21)', () => {
     test(`${label} is refused like a stale page — never waved through as a match`, () => {
       const calls = press(stepId === undefined ? { optionId: 'stream' } : { optionId: 'stream', stepId });
       assert.deepEqual(calls.choose, [], 'a press that cannot say which step it was for must not be recorded');
-      assert.deepEqual(calls.refuseStaleChoice, [HERE], 'and it is answered, not dropped');
+      assert.deepEqual(calls.refuseStalePress, [[HERE, 'step:choose']], 'and it is answered, not dropped');
     });
   }
 
@@ -419,10 +431,11 @@ suite('parseStepMessage — malformed input is null, never a throw', () => {
 });
 
 suite('parseStepMessage — every real message still gets through (discriminates)', () => {
-  test('the six no-payload messages parse to exactly themselves, with or without an empty payload', () => {
+  test('the six messages that carry nothing but the page\'s step parse to exactly that, with or without a payload', () => {
     for (const type of ['step:next', 'step:prev', 'step:open', 'step:check', 'reproduce:run', 'tutor:cancel'] as const) {
-      assert.deepEqual(parseStepMessage({ type }), { type });
-      assert.deepEqual(parseStepMessage({ type, payload: {} }), { type }, 'the client sends an empty payload; the extra is dropped');
+      assert.deepEqual(parseStepMessage({ type }), { type, payload: { stepId: null } }, 'no page step is no step (T-50)');
+      assert.deepEqual(parseStepMessage({ type, payload: { stepId: 'st-2-file-parse', extra: 1 } }), { type, payload: { stepId: 'st-2-file-parse' } },
+        'the page\'s step is kept; anything else beside it is dropped');
     }
   });
 
@@ -432,22 +445,22 @@ suite('parseStepMessage — every real message still gets through (discriminates
     // if something downstream one day starts looking for one.
     assert.deepEqual(
       parseStepMessage({ type: 'reproduce:run', payload: { files: ['../../etc/passwd'], root: '/' } }),
-      { type: 'reproduce:run' },
+      { type: 'reproduce:run', payload: { stepId: null } },
     );
   });
 
   test('dial:set parses each real dial, and skin:set any string skin', () => {
     for (const dial of DIALS) {
-      assert.deepEqual(parseStepMessage({ type: 'dial:set', payload: { dial } }), { type: 'dial:set', payload: { dial } });
+      assert.deepEqual(parseStepMessage({ type: 'dial:set', payload: { dial } }), { type: 'dial:set', payload: { dial, stepId: null } });
     }
     assert.deepEqual(parseStepMessage({ type: 'skin:set', payload: { skin: 'gunmetal', extra: 1 } }), {
-      type: 'skin:set', payload: { skin: 'gunmetal' },
+      type: 'skin:set', payload: { skin: 'gunmetal', stepId: null },
     });
   });
 
   test('a parsed message really is accepted by handleStepMessage (the two ends line up)', () => {
     const { effects, calls } = fakeEffects();
-    const parsed = parseStepMessage({ type: 'dial:set', payload: { dial: 'scaffolded' } });
+    const parsed = parseStepMessage({ type: 'dial:set', payload: { dial: 'scaffolded', stepId: 'st-3-symbol-handle' } });
     assert.ok(parsed);
 
     handleStepMessage(stateAt('st-3-symbol-handle'), parsed, effects);
@@ -456,8 +469,8 @@ suite('parseStepMessage — every real message still gets through (discriminates
 
   test('and so do the two T-5 messages — parsed here, acted on there', () => {
     for (const [raw, field] of [
-      [{ type: 'step:check' }, 'runCheck'],
-      [{ type: 'reproduce:run' }, 'reproduce'],
+      [{ type: 'step:check', payload: { stepId: 'st-2-file-parse' } }, 'runCheck'],
+      [{ type: 'reproduce:run', payload: { stepId: 'st-2-file-parse' } }, 'reproduce'],
     ] as const) {
       const { effects, calls } = fakeEffects();
       const parsed = parseStepMessage(raw);
@@ -474,7 +487,7 @@ suite('handleStepMessage — tutor:ask sends (AC2)', () => {
   test('hands the question to the session exactly once, and clears any previous refusal', () => {
     const { effects, calls } = fakeEffects();
     const state = stateAt('st-2-file-parse', { note: NOTHING_TO_ASK_MESSAGE });
-    const result = handleStepMessage(state, { type: 'tutor:ask', payload: { text: 'Why not keep it inline?' } }, effects);
+    const result = pressFromItsPage(state, { type: 'tutor:ask', payload: { text: 'Why not keep it inline?' } }, effects);
 
     assert.deepEqual(calls, { ...NOTHING, ask: ['Why not keep it inline?'] });
     assert.equal(result.state.note, undefined, 'a refusal left under a question the tutor is answering would be a stale sentence stated confidently');
@@ -483,14 +496,14 @@ suite('handleStepMessage — tutor:ask sends (AC2)', () => {
 
   test('the question is TRIMMED before it is sent — the session stores exactly what it is given', () => {
     const { effects, calls } = fakeEffects();
-    handleStepMessage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text: '  \n why?  \n\n ' } }, effects);
+    pressFromItsPage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text: '  \n why?  \n\n ' } }, effects);
     assert.deepEqual(calls.ask, ['why?']);
   });
 
   test('a question exactly at the cap goes through — the boundary is inclusive', () => {
     const { effects, calls } = fakeEffects();
     const text = 'q'.repeat(MAX_ASK_TEXT);
-    const result = handleStepMessage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text } }, effects);
+    const result = pressFromItsPage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text } }, effects);
 
     assert.deepEqual(calls.ask, [text]);
     assert.equal(result.state.note, undefined);
@@ -499,7 +512,7 @@ suite('handleStepMessage — tutor:ask sends (AC2)', () => {
   test('the caller\'s state is not edited in place', () => {
     const { effects } = fakeEffects();
     const state = stateAt('st-2-file-parse', { note: NOTHING_TO_ASK_MESSAGE });
-    handleStepMessage(state, { type: 'tutor:ask', payload: { text: 'why?' } }, effects);
+    pressFromItsPage(state, { type: 'tutor:ask', payload: { text: 'why?' } }, effects);
     assert.equal(state.note, NOTHING_TO_ASK_MESSAGE, 'a new state is returned; the one handed in survives');
   });
 });
@@ -511,7 +524,7 @@ suite('handleStepMessage — tutor:ask REFUSES, and says so (the note channel\'s
     // sentence on the page right now, without a repaint — which is the whole reason this
     // channel was kept when T-5 deleted its only other producer.
     const { effects, calls } = fakeEffects();
-    const result = handleStepMessage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text: '' } }, effects);
+    const result = pressFromItsPage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text: '' } }, effects);
 
     assert.deepEqual(calls, NOTHING, 'nothing was asked, so nothing was spent');
     assert.equal(result.state.note, NOTHING_TO_ASK_MESSAGE);
@@ -521,7 +534,7 @@ suite('handleStepMessage — tutor:ask REFUSES, and says so (the note channel\'s
   test('whitespace alone is an empty box — a stray Enter is not a question', () => {
     for (const text of [' ', '\n', '\t\t', '   \n  \n ']) {
       const { effects, calls } = fakeEffects();
-      const result = handleStepMessage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text } }, effects);
+      const result = pressFromItsPage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text } }, effects);
       assert.deepEqual(calls.ask, [], `${JSON.stringify(text)} is not a question`);
       assert.equal(result.state.note, NOTHING_TO_ASK_MESSAGE);
     }
@@ -530,7 +543,7 @@ suite('handleStepMessage — tutor:ask REFUSES, and says so (the note channel\'s
   test('a question past the cap is refused with the COUNT in it, and nothing is sent', () => {
     const { effects, calls } = fakeEffects();
     const text = 'q'.repeat(MAX_ASK_TEXT + 1);
-    const result = handleStepMessage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text } }, effects);
+    const result = pressFromItsPage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text } }, effects);
 
     assert.deepEqual(calls, NOTHING, 'the cap is a cap on the learner\'s money as much as on this panel\'s work');
     assert.equal(result.state.note, askTooLongMessage(MAX_ASK_TEXT + 1));
@@ -544,7 +557,7 @@ suite('handleStepMessage — tutor:ask REFUSES, and says so (the note channel\'s
   test('the LENGTH that is measured is the trimmed one, so padding cannot push a legal question over', () => {
     const { effects, calls } = fakeEffects();
     const text = `${'q'.repeat(MAX_ASK_TEXT)}${' '.repeat(50)}`;
-    handleStepMessage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text } }, effects);
+    pressFromItsPage(stateAt('st-2-file-parse'), { type: 'tutor:ask', payload: { text } }, effects);
     assert.equal(calls.ask.length, 1, 'trailing whitespace is not part of the question');
   });
 });
@@ -553,7 +566,7 @@ suite('handleStepMessage — tutor:cancel (AC4)', () => {
   test('drives cancelAsk once, changes nothing, and posts no reply', () => {
     const { effects, calls } = fakeEffects();
     const state = stateAt('st-2-file-parse', { tutor: { thinking: true } });
-    const result = handleStepMessage(state, { type: 'tutor:cancel' }, effects);
+    const result = pressFromItsPage(state, { type: 'tutor:cancel' }, effects);
 
     assert.deepEqual(calls, { ...NOTHING, cancelAsk: 1 });
     assert.equal(result.state, state, 'the spinner comes off on the session\'s push, which is the only thing that knows there was one');
@@ -564,7 +577,7 @@ suite('handleStepMessage — tutor:cancel (AC4)', () => {
     // Same rule as `reproduce:run`: the panel's snapshot can be one push out of date and the
     // session cannot. A guard here would drop a Cancel pressed the instant before a refresh.
     const { effects, calls } = fakeEffects();
-    handleStepMessage(stateAt('st-2-file-parse'), { type: 'tutor:cancel' }, effects);
+    pressFromItsPage(stateAt('st-2-file-parse'), { type: 'tutor:cancel' }, effects);
     assert.equal(calls.cancelAsk, 1);
   });
 });
@@ -573,7 +586,7 @@ suite('parseStepMessage — the tutor\'s two messages', () => {
   test('tutor:ask carries the text through, and drops anything smuggled beside it', () => {
     assert.deepEqual(
       parseStepMessage({ type: 'tutor:ask', payload: { text: 'why?', provider: 'evil', model: 'expensive' } }),
-      { type: 'tutor:ask', payload: { text: 'why?' } },
+      { type: 'tutor:ask', payload: { text: 'why?', stepId: null } },
       'the parser returns a message it built itself — a crafted provider cannot ride along to whatever reads it next',
     );
   });
@@ -597,13 +610,13 @@ suite('parseStepMessage — the tutor\'s two messages', () => {
     // line to an output channel and the learner would watch the button do nothing; because it
     // accepts them, `handleStepMessage` gets to answer with a sentence.
     for (const text of ['', '   ', 'q'.repeat(MAX_ASK_TEXT + 1000)]) {
-      assert.deepEqual(parseStepMessage({ type: 'tutor:ask', payload: { text } }), { type: 'tutor:ask', payload: { text } });
+      assert.deepEqual(parseStepMessage({ type: 'tutor:ask', payload: { text } }), { type: 'tutor:ask', payload: { text, stepId: null } });
     }
   });
 
   test('and both parse straight into the handler (the two ends line up)', () => {
     const { effects, calls } = fakeEffects();
-    const ask = parseStepMessage({ type: 'tutor:ask', payload: { text: 'why?' } });
+    const ask = parseStepMessage({ type: 'tutor:ask', payload: { text: 'why?', stepId: 'st-2-file-parse' } });
     assert.ok(ask);
     handleStepMessage(stateAt('st-2-file-parse'), ask, effects);
     assert.deepEqual(calls, { ...NOTHING, ask: ['why?'] });
@@ -624,7 +637,7 @@ suite('handleStepMessage — tutor:clear (T-6 review, code finding 6)', () => {
     // decided yet — including the honest "there was nothing to forget".
     const { effects, calls } = fakeEffects();
     const state = stateAt('st-2-file-parse', { transcript: [{ role: 'user', content: 'why?' }] });
-    const result = handleStepMessage(state, { type: 'tutor:clear' }, effects);
+    const result = pressFromItsPage(state, { type: 'tutor:clear' }, effects);
 
     assert.deepEqual(calls, { ...NOTHING, clearConversation: 1 });
     assert.equal(result.state, state);
@@ -633,15 +646,16 @@ suite('handleStepMessage — tutor:clear (T-6 review, code finding 6)', () => {
 
   test('routes even when the state it holds shows an empty conversation', () => {
     const { effects, calls } = fakeEffects();
-    handleStepMessage(stateAt('st-2-file-parse'), { type: 'tutor:clear' }, effects);
+    pressFromItsPage(stateAt('st-2-file-parse'), { type: 'tutor:clear' }, effects);
     assert.deepEqual(calls, { ...NOTHING, clearConversation: 1 });
   });
 
   test('it parses straight into the handler, payload or none', () => {
     const bare = parseStepMessage({ type: 'tutor:clear' });
-    assert.deepEqual(bare, { type: 'tutor:clear' });
-    const withPayload = parseStepMessage({ type: 'tutor:clear', payload: {} });
-    assert.deepEqual(withPayload, { type: 'tutor:clear' }, 'the payload is dropped, exactly as it is for the four other no-payload messages');
+    assert.deepEqual(bare, { type: 'tutor:clear', payload: { stepId: null } });
+    const withPayload = parseStepMessage({ type: 'tutor:clear', payload: { stepId: 'st-2-file-parse', extra: 1 } });
+    assert.deepEqual(withPayload, { type: 'tutor:clear', payload: { stepId: 'st-2-file-parse' } },
+      'the page\'s step is kept and the rest dropped, exactly as for the other messages that carry nothing else');
 
     const { effects, calls } = fakeEffects();
     assert.ok(withPayload);
@@ -657,7 +671,7 @@ suite('handleStepMessage — the detour (T-7)', () => {
     const { effects, calls } = fakeEffects();
     const before = stateAt('st-2-file-parse');
 
-    const { state, post } = handleStepMessage(before, { type: 'detour:start' }, effects);
+    const { state, post } = pressFromItsPage(before, { type: 'detour:start' }, effects);
 
     assert.equal(calls.startDetour, 1, 'the session is asked');
     assert.equal(state, before, 'and this file decides nothing — the answer takes a model call to reach');
@@ -669,7 +683,7 @@ suite('handleStepMessage — the detour (T-7)', () => {
     const { effects, calls } = fakeEffects();
     const before = stateAt('st-2-file-parse');
 
-    const { state, post } = handleStepMessage(before, { type: 'detour:back' }, effects);
+    const { state, post } = pressFromItsPage(before, { type: 'detour:back' }, effects);
 
     assert.equal(calls.returnFromDetour, 1);
     assert.equal(state, before);
@@ -684,7 +698,7 @@ suite('handleStepMessage — the detour (T-7)', () => {
     const { effects, calls } = fakeEffects();
     const before = stateAt('st-2-file-parse');
 
-    const { state, post } = handleStepMessage(before, { type: 'detour:regenerate' }, effects);
+    const { state, post } = pressFromItsPage(before, { type: 'detour:regenerate' }, effects);
 
     assert.equal(calls.regenerateDetour, 1, 'the session is asked');
     assert.equal(state, before, 'and this file decides nothing');
@@ -698,7 +712,7 @@ suite('handleStepMessage — the detour (T-7)', () => {
     // push out of date by construction, and a protocol that refused on its own stale picture
     // would be the silent no-op the conventions rule out. The session answers with a sentence.
     const { effects, calls } = fakeEffects();
-    handleStepMessage(stateAt('st-2-file-parse', { detour: { generating: false } }), { type: 'detour:back' }, effects);
+    pressFromItsPage(stateAt('st-2-file-parse', { detour: { generating: false } }), { type: 'detour:back' }, effects);
     assert.equal(calls.returnFromDetour, 1, 'it still reaches the session');
   });
 });
@@ -706,16 +720,19 @@ suite('handleStepMessage — the detour (T-7)', () => {
 suite('parseStepMessage — the detour\'s three messages (T-7)', () => {
   test('all three are accepted, and rebuilt rather than passed through', () => {
     for (const type of ['detour:start', 'detour:regenerate', 'detour:back'] as const) {
-      assert.deepEqual(parseStepMessage({ type }), { type }, `${type} is a message this panel speaks`);
+      assert.deepEqual(parseStepMessage({ type }), { type, payload: { stepId: null } }, `${type} is a message this panel speaks`);
       // A payload smuggled alongside a known type is left on the floor — `sanitizeTranscript`'s
       // rebuild-don't-copy rule (T-6 security review), applied here. It matters more for these
       // two than for most: a webview-supplied key for work the host is about to do ON DISK is
       // the exact shape this validator exists to refuse.
-      assert.deepEqual(
-        parseStepMessage({ type, payload: { stepId: '../../etc', dir: '/tmp' } }),
-        { type },
-        `${type} carries nothing, whatever arrived beside it`,
-      );
+      // T-50 keeps the page's step, and only to compare it: a step that is not the host's is refused before any
+      // effect, so it can never name the folder, the detour or anything else the host does on disk.
+      const smuggled = parseStepMessage({ type, payload: { stepId: '../../etc', dir: '/tmp' } });
+      assert.deepEqual(smuggled, { type, payload: { stepId: '../../etc' } }, `${type} carries nothing but the page's step, whatever arrived beside it`);
+      const { effects, calls } = fakeEffects();
+      assert.ok(smuggled);
+      handleStepMessage(stateAt('st-2-file-parse'), smuggled, effects);
+      assert.deepEqual(calls, { ...NOTHING, refuseStalePress: [['st-2-file-parse', type]] }, `${type}: a step that is not the host's reaches nothing`);
     }
   });
 
@@ -729,6 +746,102 @@ suite('parseStepMessage — the detour\'s three messages (T-7)', () => {
       { type: ['detour:start'] },
     ]) {
       assert.equal(parseStepMessage(raw), null, `${JSON.stringify(raw)} is dropped`);
+    }
+  });
+});
+
+// ── T-50: one rule for every press ────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * T-50: a press from a page drawn for a step the walk has left acts on nothing, whatever the control (T-21 did it for
+ * Choose alone). Every press says which step its page was drawn for; `handleStepMessage` refuses, before any effect, one
+ * that names another step or none. Three presses are let through on purpose, each for its reason (the spec,
+ * `.autodev/evidence/T-50/refine.md`): the skin is the panel's, not a step's; a Cancel must always reach what is running.
+ *
+ * Effects are recorded by NAME through a proxy, so a press that reaches any effect at all is seen, whatever it is
+ * called, and a refusal is any `refuseStale…` effect called for the host's own step.
+ */
+suite('T-50: a press from a page for a step the walk has left reaches no effect, whatever the control', () => {
+  const HOST = 'st-3-symbol-handle';
+  const LEFT = 'st-2-file-parse';
+
+  /** Each press as the step page posts it, drawn for `stepId` (`undefined`: the page named no step). The mapped type
+   *  makes a message type added to the protocol without a row here a compile error, so it cannot slip past the rule. */
+  const PRESSES: { [K in InboundMessage['type']]: { exempt?: string; raw: (stepId: unknown) => unknown } } = {
+    'step:next': { raw: (s) => press('step:next', {}, s) },
+    'step:prev': { raw: (s) => press('step:prev', {}, s) },
+    'step:open': { raw: (s) => press('step:open', {}, s) },
+    'step:check': { raw: (s) => press('step:check', {}, s) },
+    'reproduce:run': { raw: (s) => press('reproduce:run', {}, s) },
+    'dial:set': { raw: (s) => press('dial:set', { dial: 'automated' }, s) },
+    'step:choose': { raw: (s) => press('step:choose', { optionId: 'stream' }, s) },
+    'skin:set': { exempt: 'the skin is the panel\'s, not a step\'s', raw: (s) => press('skin:set', { skin: 'dark' }, s) },
+    'tutor:ask': { raw: (s) => press('tutor:ask', { text: 'Why an array?' }, s) },
+    'tutor:cancel': { exempt: 'a Cancel must always reach what is running', raw: (s) => press('tutor:cancel', {}, s) },
+    'tutor:clear': { raw: (s) => press('tutor:clear', {}, s) },
+    'replan:cancel': { exempt: 'a Cancel must always reach what is running (T-22: from any step)', raw: (s) => press('replan:cancel', {}, s) },
+    'detour:start': { raw: (s) => press('detour:start', {}, s) },
+    'detour:regenerate': { raw: (s) => press('detour:regenerate', {}, s) },
+    'detour:back': { raw: (s) => press('detour:back', {}, s) },
+  };
+
+  function press(type: string, payload: Record<string, unknown>, stepId: unknown): unknown {
+    return { type, payload: stepId === undefined ? payload : { ...payload, stepId } };
+  }
+
+  /** Every effect called, by name, with its arguments. */
+  function anyEffects(): { effects: StepEffects; called: Array<[string, unknown[]]> } {
+    const called: Array<[string, unknown[]]> = [];
+    const effects = new Proxy({}, {
+      get: (_target, name) => (...args: unknown[]) => { called.push([String(name), args]); },
+    }) as StepEffects;
+    return { effects, called };
+  }
+
+  function deliver(raw: unknown): Array<[string, unknown[]]> {
+    const parsed = parseStepMessage(raw);
+    assert.ok(parsed, `the page's own press did not parse: ${JSON.stringify(raw)}`);
+    const { effects, called } = anyEffects();
+    handleStepMessage(stateAt(HOST), parsed, effects);
+    return called;
+  }
+
+  const refusal = ([name, args]: [string, unknown[]]): boolean => name.startsWith('refuseStale') && args[0] === HOST;
+  const STALE: Array<[string, unknown]> = [['drawn for a step the walk has left', LEFT], ['naming no step', undefined],
+    ['naming a step that is not a string', 7], ['naming an empty step', ''], ['naming the step as null', null]];
+
+  for (const [type, { exempt, raw }] of Object.entries(PRESSES)) {
+    if (exempt) continue;
+    for (const [how, stepId] of STALE) {
+      test(`${type}, ${how}: refused for the host's step, and no other effect is reached`, () => {
+        const called = deliver(raw(stepId));
+        const reached = called.filter((c) => !refusal(c)).map(([name]) => name);
+        assert.deepEqual(reached, [], `a stale ${type} reached ${reached.join(', ')} on the step the learner moved to`);
+        assert.equal(called.filter(refusal).length, 1, `and it is answered, in words, on the host's step: ${JSON.stringify(called)}`);
+      });
+    }
+  }
+
+  for (const [type, { exempt, raw }] of Object.entries(PRESSES)) {
+    test(`${type} from the page for the host's own step is not refused (the rule refuses only what is stale)`, () => {
+      const called = deliver(raw(HOST));
+      assert.deepEqual(called.filter(([name]) => name.startsWith('refuseStale')), [], `a current ${type} was refused`);
+      if (type !== 'step:choose') assert.ok(called.length >= 1, `a current ${type} reached nothing at all`);
+    });
+    if (!exempt) continue;
+    test(`${type}, drawn for a step the walk has left, is let through on purpose: ${exempt}`, () => {
+      const called = deliver(raw(LEFT));
+      assert.deepEqual(called.filter(([name]) => name.startsWith('refuseStale')), [], `a stale ${type} was refused`);
+      assert.equal(called.length, 1, `a stale ${type} must still reach its one effect: ${JSON.stringify(called)}`);
+    });
+  }
+
+  test('the parser keeps the page\'s step on every press: a string as it is, anything else as no step', () => {
+    for (const [type, { raw }] of Object.entries(PRESSES)) {
+      const parsed = parseStepMessage(raw(LEFT)) as { payload?: { stepId?: unknown } } | null;
+      assert.equal(parsed?.payload?.stepId, LEFT, `${type}: the page's step was dropped by the parser`);
+      const none = parseStepMessage(raw(7)) as { payload?: { stepId?: unknown } } | null;
+      assert.equal(none?.payload?.stepId, null, `${type}: a step that is not a string is no step`);
     }
   });
 });

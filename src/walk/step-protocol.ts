@@ -262,29 +262,46 @@ export interface StepViewState {
   note?: string;
 }
 
+/**
+ * T-50: every press says which step its page was drawn for (T-21 did it for Choose alone). `stepId` is the page's
+ * `data-step-id`, or `null` when it named none or named something that is not a string. It is a CHECK and nothing else:
+ * `handleStepMessage` compares it with the host's current step and refuses a press whose step differs; it is never a
+ * target, never stored and never echoed, so it needs no length bound of its own. Which step a press acts on is always
+ * the host's own answer.
+ */
+interface Pressed { stepId: string | null }
+
 export type InboundMessage =
-  | { type: 'step:next' }
-  | { type: 'step:prev' }
-  | { type: 'step:open' }
-  | { type: 'step:check' }
-  | { type: 'reproduce:run' }
-  | { type: 'dial:set'; payload: { dial: Dial } }
+  | { type: 'step:next'; payload: Pressed }
+  | { type: 'step:prev'; payload: Pressed }
+  | { type: 'step:open'; payload: Pressed }
+  | { type: 'step:check'; payload: Pressed }
+  | { type: 'reproduce:run'; payload: Pressed }
+  | { type: 'dial:set'; payload: Pressed & { dial: Dial } }
   // T-21: the learner takes a road. The option id IS a webview-supplied key — unlike the detour
   // messages below, there is no way to say WHICH option without one — so it is bounded here and
-  // matched against the rows the page can show by the session. `stepId` is the step the page says
-  // it was drawn for (`null` when it named none): a CHECK and nothing else. `handleStepMessage`
-  // compares it with the host's current step and refuses when they differ; it is never a target,
-  // never stored and never echoed, so it needs no length bound of its own.
-  | { type: 'step:choose'; payload: { optionId: string; stepId: string | null } }
-  | { type: 'skin:set'; payload: { skin: string } }
-  | { type: 'tutor:ask'; payload: { text: string } }
-  | { type: 'tutor:cancel' }
-  // T-22: payload-less: which re-plan is the session's answer, and there is at most one.
-  | { type: 'replan:cancel' }
-  | { type: 'tutor:clear' }
-  | { type: 'detour:start' }
-  | { type: 'detour:regenerate' }
-  | { type: 'detour:back' };
+  // matched against the rows the page can show by the session.
+  | { type: 'step:choose'; payload: Pressed & { optionId: string } }
+  | { type: 'skin:set'; payload: Pressed & { skin: string } }
+  | { type: 'tutor:ask'; payload: Pressed & { text: string } }
+  | { type: 'tutor:cancel'; payload: Pressed }
+  // T-22: nothing but the step: which re-plan is the session's answer, and there is at most one.
+  | { type: 'replan:cancel'; payload: Pressed }
+  | { type: 'tutor:clear'; payload: Pressed }
+  | { type: 'detour:start'; payload: Pressed }
+  | { type: 'detour:regenerate'; payload: Pressed }
+  | { type: 'detour:back'; payload: Pressed };
+
+/**
+ * T-50: the presses a page left over from another step may still make, each for its reason (the foreman's ruling,
+ * `.autodev/evidence/T-50/refine.md`). Every other press from such a page is refused, in words, and reaches nothing.
+ * - `skin:set`: the skin is the panel's, not a step's. A per-person preference that names no step and acts on none, and
+ *   the page has already applied it: refusing it would leave the page showing a skin the host never stored.
+ * - `tutor:cancel`, `replan:cancel`: a Cancel must always reach what is running. They only stop spending; they never
+ *   start, write, bill or check anything, and T-22 built the re-plan's to work from any step. Refusing a stale Cancel
+ *   would keep billing a request the learner pressed to stop.
+ */
+export const PRESSES_FOR_ANY_STEP: ReadonlySet<InboundMessage['type']> = new Set(['skin:set', 'tutor:cancel', 'replan:cancel']);
 
 export type OutboundMessage = { type: 'step:note'; payload: { note: string } };
 
@@ -313,8 +330,12 @@ export interface StepEffects {
   persistDial(stepId: string, dial: Dial): void;
   /** T-21: records the learner's choice at a step (`WalkSession.choose`). `stepId` is always the host's current step. */
   choose(stepId: string, optionId: string): void;
-  /** T-21: answers a press from a page drawn for some other step, in words, on the host's current step (`WalkSession.refuseStaleChoice`). */
-  refuseStaleChoice(stepId: string): void;
+  /**
+   * T-21, T-50: answers a press from a page drawn for some other step (or for none), in words, on the host's current
+   * step (`WalkSession.refuseStalePress`). `press` is the message's type, which chooses the words; nothing else of the
+   * press goes any further.
+   */
+  refuseStalePress(stepId: string, press: InboundMessage['type']): void;
   /** T-22: stops the re-plan in flight (`WalkSession.cancelReplan`). */
   cancelReplan(): void;
   persistSkin(name: string): void;
@@ -392,6 +413,14 @@ export interface HandleResult {
 }
 
 export function handleStepMessage(state: StepViewState, message: InboundMessage, effects: StepEffects): HandleResult {
+  // T-50: ONE rule for every press, before any effect. The page says which step it was drawn for; a press from a page
+  // the walk has left (the reload after a navigation, until the new document loads), or from one that named no step,
+  // is answered in words on the host's step and reaches nothing: it would otherwise ask, bill, write, check or move on
+  // the step the learner moved to. Repo-tour gives every step the same option ids, and every step has the same buttons.
+  if (!PRESSES_FOR_ANY_STEP.has(message.type) && message.payload.stepId !== state.step.id) {
+    effects.refuseStalePress(state.step.id, message.type);
+    return { state };
+  }
   switch (message.type) {
     case 'step:next': {
       const id = nextStepId(state.plan, state.progress);
@@ -422,12 +451,9 @@ export function handleStepMessage(state: StepViewState, message: InboundMessage,
       return { state };
     }
     case 'step:choose': {
-      // The page's step id is compared here and goes no further. Repo-tour gives every step the
-      // same option ids (`author`, `alt-1`, `alt-2`), so a page left over from another step names
-      // a real option of this one: matching the option alone records its press on a step the
-      // learner never saw it for. A page that names no step is refused the same way, not waved through.
-      if (message.payload.stepId !== state.step.id) effects.refuseStaleChoice(state.step.id);
-      else effects.choose(state.step.id, message.payload.optionId);
+      // The page's step was compared above (T-50's rule, which T-21 began here): repo-tour gives every step the same
+      // option ids (`author`, `alt-1`, `alt-2`), so a page left over from another step names a real option of this one.
+      effects.choose(state.step.id, message.payload.optionId);
       return { state };
     }
     case 'skin:set': {
@@ -516,10 +542,10 @@ export { MAX_OPTION_ID } from './model.js';
 const INBOUND_TYPES = [
   'step:next', 'step:prev', 'step:open', 'step:check', 'reproduce:run', 'dial:set', 'step:choose', 'skin:set',
   'tutor:ask', 'tutor:cancel', 'tutor:clear', 'replan:cancel',
-  // T-7. Both are payload-less, and that is the design rather than an omission: WHICH step a
-  // detour is for and WHICH one is open are the session's answers, and a payload here would
-  // be a webview-supplied key for work the host is about to do on disk — the one shape of
-  // message this file exists to refuse. `narrator.ts`'s own three messages make the identical
+  // T-7. Both carry nothing but the page's step (T-50's check), and that is the design rather than
+  // an omission: WHICH step a detour is for and WHICH one is open are the session's answers, and a
+  // payload here would be a webview-supplied key for work the host is about to do on disk — the one
+  // shape of message this file exists to refuse. `narrator.ts`'s own three messages make the identical
   // argument for the identical reason.
   'detour:start', 'detour:regenerate', 'detour:back',
 ] as const;
@@ -538,8 +564,8 @@ function isInboundType(value: unknown): value is InboundMessage['type'] {
  * (T-3 rework, review finding 3) is exactly what this exists to survive. `dial` is checked
  * against `DIALS` itself, so a fourth dial position needs no edit here.
  *
- * `reproduce:run` joins the four other no-payload messages rather than growing a payload of
- * its own (a count, say, or a list of files). It has nothing to carry: WHICH files are copied
+ * `reproduce:run` joins the other messages that carry nothing but the page's step (T-50) rather
+ * than growing a payload of its own (a count, say, or a list of files). It has nothing to carry: WHICH files are copied
  * is `plan.reproduce`'s answer and the session reads it from the plan, so a payload here would
  * be a number the webview supplied about work the host is about to do on disk — the one shape
  * of message this file exists to refuse.
@@ -556,6 +582,11 @@ export function parseStepMessage(raw: unknown): InboundMessage | null {
   if (!isRecord(raw)) return null;
   const type: unknown = raw['type'];
   if (!isInboundType(type)) return null;
+  // T-50: the step the page was drawn for, kept on every press for `handleStepMessage` to compare. Anything but a
+  // string is no step, and a press that names none is refused, never waved through.
+  const fields = raw['payload'];
+  const named = isRecord(fields) ? fields['stepId'] : undefined;
+  const stepId = typeof named === 'string' ? named : null;
 
   switch (type) {
     case 'step:next':
@@ -569,35 +600,33 @@ export function parseStepMessage(raw: unknown): InboundMessage | null {
     case 'detour:start':
     case 'detour:regenerate':
     case 'detour:back':
-      return { type };
+      return { type, payload: { stepId } };
     case 'dial:set': {
       const payload = raw['payload'];
       if (!isRecord(payload)) return null;
       const dial = payload['dial'];
       if (typeof dial !== 'string' || !(DIALS as readonly string[]).includes(dial)) return null;
-      return { type, payload: { dial: dial as Dial } };
+      return { type, payload: { dial: dial as Dial, stepId } };
     }
     case 'step:choose': {
       const payload = raw['payload'];
       if (!isRecord(payload)) return null;
-      // Both are kept whatever they are, and answered in words if they will not do: a dropped
-      // message is a silent one (AC2: "and the page says why"). The option id is a KEY, bounded by
-      // the same rule the page draws its controls by (`isOptionKey`), so anything else becomes
-      // `''`, which is never a key: the session answers it as it answers any id not on the table.
-      // "The page named no step" must be refused, not treated as a match.
+      // Kept whatever it is, and answered in words if it will not do: a dropped message is a silent one (AC2: "and the
+      // page says why"). The option id is a KEY, bounded by the same rule the page draws its controls by
+      // (`isOptionKey`), so anything else becomes `''`, which is never a key: the session answers it as it answers any
+      // id not on the table.
       const optionId = payload['optionId'];
-      const stepId = payload['stepId'];
-      return { type, payload: { optionId: isOptionKey(optionId) ? optionId : '', stepId: typeof stepId === 'string' ? stepId : null } };
+      return { type, payload: { optionId: isOptionKey(optionId) ? optionId : '', stepId } };
     }
     case 'skin:set': {
       const payload = raw['payload'];
       if (!isRecord(payload) || typeof payload['skin'] !== 'string') return null;
-      return { type, payload: { skin: payload['skin'] } };
+      return { type, payload: { skin: payload['skin'], stepId } };
     }
     case 'tutor:ask': {
       const payload = raw['payload'];
       if (!isRecord(payload) || typeof payload['text'] !== 'string') return null;
-      return { type, payload: { text: payload['text'] } };
+      return { type, payload: { text: payload['text'], stepId } };
     }
   }
 }
