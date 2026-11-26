@@ -4695,6 +4695,23 @@ suite('T-50: a press from a page for a step the walk has left asks, bills, write
     assert.equal(noteOf(session), undefined, 'a refusal describes a press, not the step');
   });
 
+  // Code review F2 (T-21's C3, for every press): the words describe the refused press, so the next real press clears them.
+  for (const [type, payload] of [
+    ['step:open', {}], ['step:check', {}], ['tutor:ask', { text: 'Why an array?' }], ['tutor:clear', {}], ['reproduce:run', {}], ['detour:back', {}],
+  ] as const) {
+    test(`a real ${type} on the step the learner is on clears the words about a stale press (code review F2)`, async () => {
+      const { session } = opened({ request: tutorRequest(), tutorReply: 'because' });
+      session.goTo(B);
+      await session.settled();
+      deliverPress(session, 'step:next', {}, A);
+      assert.equal(noteOf(session), STALE_WORDS, 'the stale press is refused in words');
+      deliverPress(session, type, payload, B);
+      await session.settled();
+      assert.equal(noteOf(session), undefined, `a real ${type} left the words about the stale press on the page`);
+      session.dispose();
+    });
+  }
+
   // ── the exempt ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   test('tutor:cancel from a page for a step the walk has left still stops the live ask: a Cancel must reach what is running', async () => {

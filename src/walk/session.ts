@@ -1282,6 +1282,18 @@ export class WalkSession {
   }
 
   /**
+   * T-50 (code review F2, T-21's C3 for every press): a real press on the step supersedes the words about a press from a
+   * page the walk had left: they describe that press, not the step. Clears them (and nothing else: a refused Choose's
+   * own words are Choose's to replace) and says whether there were any; the press's own push draws the page without them.
+   */
+  private pressedHere(): boolean {
+    const refusal = this.choiceRefusal;
+    if (refusal === undefined || (refusal.reason !== STALE_PRESS && refusal.reason !== CHOICE_STALE_PAGE)) return false;
+    this.choiceRefusal = undefined;
+    return true;
+  }
+
+  /**
    * T-22: stops the re-plan in flight, from whichever step it is pressed on. Nothing in flight is
    * a no-op, for the reason `cancelAsk` gives: it landed while the press was in the air.
    */
@@ -1340,6 +1352,8 @@ export class WalkSession {
   openFile(): void {
     const view = this.view;
     if (!view?.fileExists) return;
+    // Opening a file pushes nothing of its own, so the cleared words need a push here.
+    if (this.pressedHere()) this.refresh(false);
     this.adapters.openFile(view);
   }
 
@@ -1366,6 +1380,7 @@ export class WalkSession {
   runCheck(): void {
     const step = currentStep(this.plan, this.progress);
     if (this.disposed || !step) return;
+    this.pressedHere();
     this.enqueue(() => this.applyCheck(step.id));
   }
 
@@ -1388,6 +1403,7 @@ export class WalkSession {
    */
   reproduce(): void {
     if (this.disposed) return;
+    this.pressedHere();
     this.enqueue(() => {
       const step = currentStep(this.plan, this.progress);
       const outcome = this.reproduceInto(this.reproduceAnnounced);
@@ -1440,6 +1456,7 @@ export class WalkSession {
   ask(text: string): void {
     const step = currentStep(this.plan, this.progress);
     if (this.disposed || !step) return;
+    this.pressedHere();
     this.enqueue(() => this.beginAsk(step.id, text));
   }
 
@@ -1529,6 +1546,7 @@ export class WalkSession {
   clearConversation(): void {
     const step = currentStep(this.plan, this.progress);
     if (this.disposed || !step) return;
+    this.pressedHere();
     const stepId = step.id;
     this.enqueue(() => {
       if (this.asking?.stepId === stepId) {
@@ -1577,6 +1595,7 @@ export class WalkSession {
   startDetour(): void {
     const step = currentStep(this.plan, this.progress);
     if (this.disposed || !step) return;
+    this.pressedHere();
     const stepId = step.id;
     this.enqueue(async () => {
       const detour = this.detour();
@@ -1615,6 +1634,7 @@ export class WalkSession {
   regenerateDetour(): void {
     const step = currentStep(this.plan, this.progress);
     if (this.disposed || !step) return;
+    this.pressedHere();
     const stepId = step.id;
     this.enqueue(async () => {
       const detour = this.detour();
@@ -1651,9 +1671,11 @@ export class WalkSession {
    */
   returnFromDetour(): void {
     if (this.disposed) return;
+    const cleared = this.pressedHere();
     this.enqueue(async () => {
       const detour = this.detourSession;
-      if (!detour) return;
+      // No detour here pushes nothing of its own, so words it cleared need a push (T-50, code review F2).
+      if (!detour) { if (cleared) this.refresh(false); return; }
       const result = await detour.returnToBuild();
       if (this.disposed) return;
       if (!result.returned) {
