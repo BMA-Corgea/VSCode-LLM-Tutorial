@@ -532,7 +532,21 @@ function currentFileOf(d: StepLike, file: string, referenceRoot: string, derived
   const road = d.decision.options.find((o) => o.id === roadItsCodeFollows(d))?.label ?? '';
   const startLine = typeof d.target.startLine === 'number' ? d.target.startLine : 1;
   const endLine = typeof d.target.endLine === 'number' ? d.target.endLine : lines;
-  return { content, lines: { startLine, endLine }, road };
+  // The comment straight above the symbol is the symbol's: a docstring that argues for the author's road is rewritten with
+  // it, or the model is told to keep the argument (T-90's review, SF1: AC12's docstring says "Binary search").
+  return { content, lines: { startLine: withLeadingComment(content, startLine), endLine }, road };
+}
+
+/** The first line of the comment block that ends on the line straight above `startLine` (1-based), or `startLine`. */
+function withLeadingComment(content: string, startLine: number): number {
+  const all = content.split('\n');
+  let top = startLine;
+  for (let i = startLine - 2; i >= 0; i -= 1) {
+    const t = (all[i] ?? '').trim();
+    if (t.length === 0 || !(t.startsWith('/*') || t.startsWith('*') || t.startsWith('//') || t.startsWith('#'))) break;
+    top = i + 1;
+  }
+  return top;
 }
 
 /**

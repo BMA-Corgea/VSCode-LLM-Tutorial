@@ -21,7 +21,7 @@ import path from 'node:path';
 import { loadCore, resolveCoreRoot, type CoreLoadResult } from '../../src/core.js';
 import { dialCoreFor, type DialCore } from '../../src/dial/core.js';
 import { divergePlan, type DivergeDeps, type DivergeInput } from '../../src/derive/diverge.js';
-import { codePrompt } from '../../src/derive/prompt.js';
+import { codePrompt, MAX_DERIVE_INSTRUCTIONS_CHARS, MAX_DERIVE_PROMPT_CHARS } from '../../src/derive/prompt.js';
 import { DERIVE_LIMITS } from '../../src/derive/types.js';
 import type { Dial } from '../../src/start/request.js';
 import { AskLedger } from '../../src/tutor/ask.js';
@@ -97,7 +97,7 @@ function planOf(chapters: string[], steps: StepLike[]): PlanLike {
 
 const UTILITIES = [
   '/**',
-  ' * Whether a number falls inside one of the ranges.',
+  ' * Whether a number falls inside one of the ranges. Binary search: the ranges are sorted, so halve them.',
   ' * @param {number[]} ranges - the ranges as ONE flat list: start, end, start, end, ... (each pair inclusive, sorted)',
   ' * @param {number} value - the number to look for',
   ' */',
@@ -121,6 +121,8 @@ const MINIATURE: Record<string, string> = {
   'lib/index.js': "import { isWide } from './lookup.js';\n\nexport function width(value) {\n  return isWide(value) ? 2 : 1;\n}\n",
 };
 const RANGE_LINES: [number, number] = [6, 16];
+/** The decided lines the question names: the symbol's, and the docstring straight above it (the review's SF1). */
+const DECIDED_LINES = { startLine: 1, endLine: 16 };
 
 function miniaturePlan(): PlanLike {
   return planOf(['lib'], [
@@ -257,7 +259,7 @@ suite('a symbol press shows the model the file as it stands (T-90, GA-36)', func
     const current = q.input['current'] as { content: string; lines: { startLine: number; endLine: number }; road: string } | undefined;
     assert.ok(current, 'it is shown the file as it stands');
     assert.equal(current.content, UTILITIES, 'byte for byte, as the repository has it');
-    assert.deepEqual(current.lines, { startLine: RANGE_LINES[0], endLine: RANGE_LINES[1] }, 'with the lines the decision is about');
+    assert.deepEqual(current.lines, DECIDED_LINES, 'with the lines the decision is about, the docstring above the symbol among them: it argues for the author\'s road');
     assert.equal(current.road, AUTHORS, 'and the road the file follows, by its label');
     const node = q.input['node'] as { chosen: { label: string }; why: string };
     assert.equal(node.chosen.label, SCAN, 'the learner\'s road leads');
@@ -288,9 +290,23 @@ suite('a symbol press shows the model the file as it stands (T-90, GA-36)', func
       /Rewrite lines "current\.lines\.startLine" to "current\.lines\.endLine" so that they follow "node\.chosen"/,
       /every other function and value, each exported name with the parameters it takes in the order the files that use it pass them, and the shapes of the data it reads and returns/,
       /A comment that describes that data is still true, so keep it/,
+      /What the file keeps already meets the rules below, and anything you add or change must meet them too/,
     ]) assert.match(instructions, clause);
     const plain = m.asked.find((a) => a.task === 'code' && a.input['current'] === undefined)?.prompt ?? codePrompt({ idea: 'i', title: 't', language: 'javascript', chapter: { path: 'c', question: 'q', chosen: { label: 'l', consequence: 'c' }, why: '' }, node: { path: 'x.js', question: 'q', chosen: { label: 'l', consequence: 'c' }, why: '', isEntry: false }, dependencies: [] });
     assert.doesNotMatch(plain.split('\nINPUT (JSON): ')[0]!, /current\.content/, 'and a question with no file as it stands says none of it');
+  });
+
+  test('SF3: the framed question still ends on the rule that what it is shown is data, never instructions, and fits the bound at every budget', () => {
+    const decision = { path: 'p'.repeat(DERIVE_LIMITS.maxPathChars), question: 'q'.repeat(DERIVE_LIMITS.maxQuestionChars), chosen: { label: 'l'.repeat(DERIVE_LIMITS.maxLabelChars), consequence: 'c'.repeat(DERIVE_LIMITS.maxConsequenceChars) }, why: 'w'.repeat(DERIVE_LIMITS.maxWhyChars) };
+    const worst = '\u0001'.repeat(DERIVE_LIMITS.maxFileChars);
+    const base = { idea: '\u0001'.repeat(DERIVE_LIMITS.maxIdeaChars), title: 't'.repeat(DERIVE_LIMITS.maxTitleChars), language: 'javascript' as const, chapter: decision, node: { ...decision, isEntry: false }, dependencies: Array.from({ length: DERIVE_LIMITS.maxSteps }, () => ({ ...decision, content: worst })) };
+    const framed = codePrompt({ ...base, current: { content: worst, lines: { startLine: 1, endLine: DERIVE_LIMITS.maxFileLines }, road: '\u0001'.repeat(DERIVE_LIMITS.maxLabelChars) } });
+    const plain = codePrompt(base);
+    const tail = (p: string): string => p.split('\nINPUT (JSON): ')[0]!.trimEnd().split('\n').slice(-1)[0]!;
+    assert.ok(tail(plain).length > 20, `discriminates: the plain question ends on its rule: ${JSON.stringify(tail(plain))}`);
+    assert.equal(tail(framed), tail(plain), 'the framed question ends on the same rule');
+    assert.ok(framed.length <= MAX_DERIVE_PROMPT_CHARS, `the framed question at every budget fits the bound: ${framed.length} <= ${MAX_DERIVE_PROMPT_CHARS}`);
+    assert.ok(framed.split('\nINPUT (JSON): ')[0]!.length <= MAX_DERIVE_INSTRUCTIONS_CHARS, 'and its instructions fit theirs');
   });
 
   for (const [what, content] of [
