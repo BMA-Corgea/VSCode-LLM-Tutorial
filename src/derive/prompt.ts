@@ -84,6 +84,8 @@ export const MAX_DERIVE_PROMPT_CHARS =
     + DERIVE_LIMITS.maxChapters * (DERIVE_LIMITS.maxPathChars + DERIVE_LIMITS.maxTitleChars + MAX_PAGE_TEXT)
     + DERIVE_LIMITS.maxSteps * (NODE_TEXT_BUDGET + DERIVE_LIMITS.maxFileChars)
   )
+  // T-90: a symbol press's code question is shown one file more, the file it rewrites, with the label of its road.
+  + JSON_ESCAPE_WORST_CASE * (DERIVE_LIMITS.maxFileChars + DERIVE_LIMITS.maxLabelChars)
   + MAX_DERIVE_INSTRUCTIONS_CHARS
   + 2000; // the JSON keys and punctuation around the values
 
@@ -165,6 +167,22 @@ export interface DependencyForPrompt extends DecisionForPrompt {
   content?: string;
 }
 
+/**
+ * T-90 (GA-36): the file a symbol press rewrites, as it stands. A decision at a symbol step is about a few lines of a
+ * file, and the model returns the whole file, so it is shown the file: what the decision does not change, and the
+ * shapes of the data the file reads, are in it and nowhere else (T-22's AC12 run 2: a re-derived `isInRange` read pairs
+ * where the kept data holds flat arrays). It follows a road the learner did not take, and is framed as the file to
+ * change, never as the answer.
+ */
+export interface CurrentFileForPrompt {
+  /** the whole file, as the engine reads every file it shows */
+  content: string;
+  /** the lines the decision is about */
+  lines: { startLine: number; endLine: number };
+  /** the label of the road the file follows: one the learner did not take */
+  road: string;
+}
+
 export interface CodeInput {
   idea: string;
   title: string;
@@ -172,10 +190,19 @@ export interface CodeInput {
   /** the node's own chapter decision — a file is shaped by the chapter it belongs to */
   chapter: DecisionForPrompt;
   node: DecisionForPrompt & { isEntry: boolean };
+  /** T-90: at a symbol press only, the file being rewritten. Absent from every other code question, which is then byte
+   *  for byte the question it was before. */
+  current?: CurrentFileForPrompt;
   dependencies: DependencyForPrompt[];
 }
 
-const CODE_INSTRUCTIONS = [
+/**
+ * T-90 (GA-36): said only beside "current", right after the decision, so the learner's road leads and the file is the
+ * file to change. Every clause is the frozen spec's ruling 3, and a test holds each one to the prompt.
+ */
+const CURRENT_FILE_PARAGRAPH = 'This file already exists, and "current.content" is the file as it stands. It follows another road, "current.road", which the learner did not take: do not keep that road\'s way of doing the part the decision is about because the current file does it that way, and where a comment argues for the old road, write it for the new one. Rewrite lines "current.lines.startLine" to "current.lines.endLine" so that they follow "node.chosen", and change anything else only where the new road needs it. Keep everything else as it is: every other function and value, each exported name with the parameters it takes in the order the files that use it pass them, and the shapes of the data it reads and returns. A comment that describes that data is still true, so keep it.';
+
+const CODE_INSTRUCTIONS_LINES = [
   'You are writing ONE file of a small app that a beginner is building step by step.',
   '',
   'Write the file at "node.path" so that it carries out the decision "node.question" the way "node.chosen" says, inside the part of the app described by "chapter". It may import ONLY the files listed in "dependencies" (in JavaScript, each by a relative path from this file with its full file name, for example "./items.mjs" or "../core/items.mjs"), plus the language\'s standard library. Use what those files export exactly as they are written, and export what later files will need.',
@@ -189,7 +216,12 @@ const CODE_INSTRUCTIONS = [
   'Return ONLY one JSON object, with no prose before or after it: {"content": "<the whole file>"}',
   '',
   DATA_NOT_INSTRUCTIONS,
-].join('\n');
+];
+
+const CODE_INSTRUCTIONS = CODE_INSTRUCTIONS_LINES.join('\n');
+
+/** T-90: the same instructions with the paragraph that frames "current", placed right after the decision's. */
+const CODE_INSTRUCTIONS_WITH_CURRENT = [...CODE_INSTRUCTIONS_LINES.slice(0, 4), CURRENT_FILE_PARAGRAPH, '', ...CODE_INSTRUCTIONS_LINES.slice(4)].join('\n');
 
 // `whyForRoad` lives with the plan model (`../walk/model.ts`): the tutor and the detour need it too.
 export { whyForRoad } from '../walk/model.js';
@@ -208,13 +240,23 @@ function decisionForPrompt(d: DecisionForPrompt): DecisionForPrompt {
 
 /** The code call: one node, its chapter, and exactly the files it declares it builds on. */
 export function codePrompt(input: CodeInput): string {
-  return withInput(CODE_INSTRUCTIONS, {
+  const current = input.current;
+  return withInput(current === undefined ? CODE_INSTRUCTIONS : CODE_INSTRUCTIONS_WITH_CURRENT, {
     task: 'code',
     idea: Outbound.text(input.idea, DERIVE_LIMITS.maxIdeaChars),
     title: Outbound.text(input.title, DERIVE_LIMITS.maxTitleChars),
     language: input.language,
     chapter: decisionForPrompt(input.chapter),
     node: { ...decisionForPrompt(input.node), isEntry: input.node.isEntry },
+    // T-90: after the decision, so the learner's road leads. Budgeted as a shown file is; the engine refuses a press whose
+    // file does not fit before anything is asked, so this cut is never reached by a real press.
+    ...(current === undefined ? {} : {
+      current: {
+        road: Outbound.text(current.road, DERIVE_LIMITS.maxLabelChars),
+        lines: { startLine: current.lines.startLine, endLine: current.lines.endLine },
+        content: Outbound.text(current.content, DERIVE_LIMITS.maxFileChars),
+      },
+    }),
     dependencies: input.dependencies.slice(0, DERIVE_LIMITS.maxSteps).map((d) => ({
       ...decisionForPrompt(d),
       ...(d.content === undefined ? {} : { content: Outbound.text(d.content, DERIVE_LIMITS.maxFileChars) }),
