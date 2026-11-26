@@ -1780,6 +1780,11 @@ const CLIENT_SCRIPT = `
   // answers with no repaint and no note must not leave a reveal armed for some unrelated
   // repaint much later (code review 2). (A second identical check was one until T-73.)
   var REVEAL_LIFETIME_MS = 20000;
+  // T-123: the hold's own lifetime, from the repaint that drew the outcome, not from the press. It covers one git
+  // call's short bound (GIT_TIMEOUT_MS.short, 30 s, plus its kill grace) with room to spare: a pre-commit hook that says
+  // no that late still draws its note above the verdict, and the hold must still be there to keep the verdict where the
+  // reveal left it. (A slow add and then a hook near its own bound could take longer; that is not covered.)
+  var HOLD_LIFETIME_MS = 45000;
   var savedY = 0;
   var revealKey = '';
   var revealAt = 0;
@@ -1788,8 +1793,8 @@ const CLIENT_SCRIPT = `
   // for want of a git identity, draws a note ABOVE it. The reveal is spent on the first. So the next
   // repaint of this step puts the outcome back where it sat, instead of keeping only the scroll
   // position, which leaves it wherever the new lines above push it (CI: 70 px down, out of the panel).
-  // Held until the learner moves (a wheel, a touch, a key, a pointer press), or for the reveal's
-  // lifetime. A repaint that changes nothing above the outcome moves nothing.
+  // Held until the learner moves (a wheel, a touch, a key, a pointer press), or for HOLD_LIFETIME_MS
+  // from the repaint that drew it (T-123). A repaint that changes nothing above the outcome moves nothing.
   var held = null;
   var restored = false;
   var initial = restore();
@@ -1825,7 +1830,7 @@ const CLIENT_SCRIPT = `
     var hold = initial.hold;
     if (hold && typeof hold === 'object' && typeof hold.key === 'string' && REVEALS.indexOf(hold.key) >= 0
       && typeof hold.top === 'number' && isFinite(hold.top) && typeof hold.at === 'number' && isFinite(hold.at)
-      && Date.now() - hold.at >= -1000 && Date.now() - hold.at <= REVEAL_LIFETIME_MS) {
+      && Date.now() - hold.at >= -1000 && Date.now() - hold.at <= HOLD_LIFETIME_MS) {
       held = { key: hold.key, top: Math.round(hold.top), at: hold.at };
     }
   }
@@ -1890,7 +1895,8 @@ const CLIENT_SCRIPT = `
     if (outcome && typeof outcome.scrollIntoView === 'function') {
       outcome.scrollIntoView({ block: 'nearest', behavior: 'auto' });
       var top = topOf(outcome);
-      held = top === null ? null : { key: revealKey, top: top, at: revealAt };
+      // Stamped now, when this repaint drew it: the hold lives from here (T-123), not from the press.
+      held = top === null ? null : { key: revealKey, top: top, at: Date.now() };
     }
     revealKey = '';
     persist();
@@ -2000,9 +2006,8 @@ const CLIENT_SCRIPT = `
     if (!box) { return; }
     var text = box.value;
     savedDraft = text;
-    revealKey = 'tutor';
-    revealAt = Date.now();
-    persist();
+    // Through reveal(), like every other press (T-123): it also drops the last press's hold.
+    reveal('tutor');
     press('tutor:ask', { text: text });
   }
 

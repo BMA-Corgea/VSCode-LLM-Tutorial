@@ -98,7 +98,7 @@ function tallPlan(): PlanLike {
 }
 
 /** A tutorial the tutor can be asked about, beside its reference: `WalkSession.beginAsk` needs `request.json`. */
-async function tallTutorial(dirs: string[]): Promise<string> {
+async function tallTutorial(dirs: string[], exports = 0): Promise<string> {
   const target = fs.mkdtempSync(path.join(os.tmpdir(), 't42-target-'));
   const reference = fs.mkdtempSync(path.join(os.tmpdir(), 't42-reference-'));
   dirs.push(target, reference);
@@ -107,6 +107,12 @@ async function tallTutorial(dirs: string[]): Promise<string> {
     const to = path.join(reference, rel);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(path.join(target, rel), to);
+  }
+  // T-123 (T-83 review 4): a file with many exports, the same in the learner's folder and the reference, so the verdict
+  // lists every one of them and is taller than the panel.
+  if (exports > 0) {
+    const many = Array.from({ length: exports }, (_unused, i) => `export function part${i + 1}(): number { return ${i + 1}; }`).join('\n');
+    for (const root of [target, reference]) fs.appendFileSync(path.join(root, 'src/api/render.ts'), `\n${many}\n`);
   }
   fs.writeFileSync(
     path.join(target, '.repo-tour', 'build', 'request.json'),
@@ -143,10 +149,17 @@ function assertTallPage(reading: Reading): void {
 suite('T-42: the real panel keeps the outcome of a press in view', function () {
   this.timeout(120_000);
 
+  // T-123 (T-83 review 6): a test mocha abandons at its timeout never reaches drive()'s `finally`, so the slowed git would
+  // stay on PATH for every test after it. The suite's teardown runs whether the test passed, failed or timed out.
+  let shimmedFrom: string | undefined;
+  teardown(() => {
+    if (shimmedFrom !== undefined) { process.env.PATH = shimmedFrom; shimmedFrom = undefined; }
+  });
+
   /** `refuseTheCommit` (T-83): the walk's git is a machine's with no identity, as GitHub's runner is, so the
    *  commit a passing check makes is refused on any machine. Each call is also 0.3 s slower, so the refusal is
    *  drawn by a repaint of its own after the verdict's, as it is on CI, and never merged into the verdict's. */
-  async function drive(body: (d: Drive) => Promise<void>, options: { refuseTheCommit?: boolean } = {}): Promise<void> {
+  async function drive(body: (d: Drive) => Promise<void>, options: { refuseTheCommit?: boolean; exports?: number } = {}): Promise<void> {
     const ext = vscode.extensions.getExtension<ExtensionApi>('bma-corgea.build-tutorials');
     assert.ok(ext);
     const api = await ext.activate();
@@ -160,9 +173,10 @@ suite('T-42: the real panel keeps the outcome of a press in view', function () {
         dirs.push(shim);
         fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\nsleep 0.3\nGIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 exec ${JSON.stringify(realGit)} "$@"\n`, { mode: 0o755 });
         restorePath = process.env.PATH;
+        shimmedFrom = restorePath;
         process.env.PATH = `${shim}${path.delimiter}${process.env.PATH ?? ''}`;
       }
-      await api._walk.openAt(await tallTutorial(dirs));
+      await api._walk.openAt(await tallTutorial(dirs, options.exports ?? 0));
       await vscode.commands.executeCommand('buildTutorials.step.focus');
       const session = api._walk.session();
       assert.ok(session, 'opening the walk should leave a session behind');
@@ -219,7 +233,7 @@ suite('T-42: the real panel keeps the outcome of a press in view', function () {
         modelReplies: (how) => { reply = how; },
       });
     } finally {
-      if (restorePath !== undefined) process.env.PATH = restorePath;
+      if (restorePath !== undefined) { process.env.PATH = restorePath; shimmedFrom = undefined; }
       api._walk.useTutorCore(undefined);
       api._walk.session()?.dispose();
       screen.close();
@@ -263,6 +277,29 @@ suite('T-42: the real panel keeps the outcome of a press in view', function () {
     assertTheOutcomeCanFit(after);
     assert.ok(after.outcome?.fullyInView, `the check's verdict slid out of the panel when the refused commit was drawn above it: ${JSON.stringify(after)}`);
     }, { refuseTheCommit: true });
+  });
+
+  // T-123 (T-83 review 4): T-83's DONE WHEN (b), the too-tall case, on the real panel: a verdict taller than the panel (a
+  // file with 120 exports) keeps its TOP in view, and where the reveal left it, through the refused commit's repaint drawn
+  // above it. "In view" alone is not red on T-83's defect (the top stays in view either way, as T-123's spec says);
+  // "where the reveal left it" is (T-123's review, 5).
+  test('T-123: a verdict taller than the panel keeps its top in view when the commit after it is refused', function () {
+    if (process.platform === 'win32') this.skip(); // the slowed git is a sh script
+    return drive(async ({ atButton, click, whenShown }) => {
+      const before = await atButton('btn-check', 'outcome-check');
+      assertTallPage(before);
+      await click('btn-check');
+      const verdict = (r: Reading): boolean => r.outcome?.words.toLowerCase().startsWith(CHECK_HEADING.toLowerCase()) === true;
+      const first = await whenShown('outcome-check', verdict, 'the verdict');
+      const after = await whenShown('outcome-check', (r) => verdict(r) && (r.writeNote ?? '').includes('was not committed'), 'the verdict, with the refused commit drawn above it');
+      assert.notEqual(after.page, first.page, `the refused commit was drawn in the verdict's own repaint, so this run did not test a repaint after it: ${JSON.stringify({ first, after })}`);
+      assert.ok(after.outcome && after.outcome.height > after.panelHeight,
+        `discriminates: the verdict (${after.outcome?.height} px) fits the panel (${after.panelHeight} px), so this is not the too-tall case: ${JSON.stringify(after)}`);
+      assert.ok(after.outcome.top >= 0 && after.outcome.top < after.panelHeight, `the too-tall verdict's top is not in view: ${JSON.stringify(after)}`);
+      // And where the reveal left it (T-123 review 5): without the hold the lines drawn above push it down, still in view.
+      assert.ok(first.outcome && Math.abs(after.outcome.top - first.outcome.top) <= 1,
+        `the too-tall verdict's top moved from where the reveal left it (${first.outcome?.top} px) to ${after.outcome.top} px when the refused commit was drawn above it: ${JSON.stringify({ first, after })}`);
+    }, { refuseTheCommit: true, exports: 120 });
   });
 
   // T-73 (MVP item 9): the SECOND press, with nothing changed. The check finds the same answer; before T-73 the host
