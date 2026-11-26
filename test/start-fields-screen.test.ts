@@ -130,7 +130,7 @@ suite('T-110: the Start form\'s checkbox, dial radios and skin picker in the rea
       assert.deepEqual(Object.keys(r.controls).sort(), ['dial-automated', 'dial-manual', 'dial-scaffolded', 'recreate', 'skinpick'], `the five controls: ${JSON.stringify(r)}`);
       for (const [name, c] of Object.entries(r.controls)) {
         assert.ok(c.visible, `${name} did not show keyboard focus (:focus-visible), so its outline was not read as a Tab leaves it: ${JSON.stringify(r)}`);
-        const offset = name === 'skinpick' ? '-1px' : '1px';
+        const offset = name === 'skinpick' ? '-1px' : '2px'; // T-172's N1: VS Code's own checkbox ring sits 2px out
         assert.equal(c.outline, `solid 1px ${r.want} ${offset}`, `${name}: the keyboard-focus outline is VS Code's focusBorder: ${JSON.stringify(r)}`);
       }
     } finally {
