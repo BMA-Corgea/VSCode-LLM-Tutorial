@@ -39,6 +39,13 @@ export interface ProgressStep {
    * so the two agree. A press that did not land leaves no trace here.
    */
   chosen?: string;
+  /**
+   * T-23 (R9): when this step was last finished: a passing *Check my work*, or the automated dial's write on an arrival.
+   * Absent on a record written before it existed. It is what tells a tick earned on a step's new code from the one the
+   * learner had when a press replaced that code (`finishedOnEarlierCode`); a failing check earns no tick, so it never
+   * moves this.
+   */
+  doneAt?: string;
 }
 
 /** `<target>/.repo-tour/build/progress.json` — schema §5.3 refinement notes, verbatim. */
@@ -116,6 +123,13 @@ export interface PlanDivergence {
   /** `false` when nothing was re-derived: every later step that stood on the old road was already walked
    *  (T-22's code review, MF1). Absent means it was re-planned. */
   replanned?: false;
+  /**
+   * T-23 (R9, ruled (A)): the step pressed was finished when this landed (`at`, the landing's time), and its code is the
+   * model's now. Its tick, and its verdict if it had one, stay exactly as the learner left them, and they are about the
+   * code this replaced until the learner finishes the step again (`ProgressStep.doneAt` after `at`). Absent when the step
+   * was not finished, and on a chapter step, which has no code.
+   */
+  finished?: { at: string };
 }
 
 /**
@@ -234,7 +248,7 @@ export function writesModelCode(step: Pick<StepLike, 'kind' | 'derivedFrom'>): b
 }
 
 /** T-22: the plan's own record of the last re-plan decided at this step, if it has one. */
-export function divergenceAt(plan: PlanLike, stepId: string): { answer: string | undefined; staleDependents: string[]; keptOnOldRoad: string[]; replanned: boolean } | undefined {
+export function divergenceAt(plan: PlanLike, stepId: string): { answer: string | undefined; staleDependents: string[]; keptOnOldRoad: string[]; replanned: boolean; finished?: { at: string } } | undefined {
   const all: unknown = plan['divergences'];
   if (!Array.isArray(all)) return undefined;
   for (let i = all.length - 1; i >= 0; i -= 1) {
@@ -243,14 +257,42 @@ export function divergenceAt(plan: PlanLike, stepId: string): { answer: string |
     const stale: unknown = (entry as { staleDependents?: unknown }).staleDependents;
     const kept: unknown = (entry as { keptOnOldRoad?: unknown }).keptOnOldRoad;
     const answer: unknown = (entry as { answer?: unknown }).answer;
+    // `plan.json` can be edited by hand: a record that does not say so in this shape says nothing.
+    const finished: unknown = (entry as { finished?: unknown }).finished;
+    const finishedAt: unknown = typeof finished === 'object' && finished !== null ? (finished as { at?: unknown }).at : undefined;
     return {
       answer: typeof answer === 'string' ? answer : undefined,
       staleDependents: Array.isArray(stale) ? stale.filter((id): id is string => typeof id === 'string') : [],
       keptOnOldRoad: Array.isArray(kept) ? kept.filter((id): id is string => typeof id === 'string') : [],
       replanned: (entry as { replanned?: unknown }).replanned !== false,
+      ...(typeof finishedAt === 'string' ? { finished: { at: finishedAt } } : {}),
     };
   }
   return undefined;
+}
+
+/** T-23 (R9): `plan`, with its newest record, the press at `stepId`, saying that step was finished when the press landed. */
+export function recordFinished(plan: PlanLike, stepId: string, at: string): PlanLike {
+  const all: unknown = plan['divergences'];
+  if (!Array.isArray(all) || all.length === 0) return plan;
+  const last: unknown = all[all.length - 1];
+  if (typeof last !== 'object' || last === null || (last as { stepId?: unknown }).stepId !== stepId) return plan;
+  return { ...plan, divergences: [...all.slice(0, -1), { ...last, finished: { at } }] };
+}
+
+/**
+ * T-23 (R9, ruled (A)): whether this step's tick is the one the learner earned on code a press has since replaced. The
+ * press never touches it (a re-plan never changes a walked step's record), so the page says what changed instead. It
+ * stays so until the learner finishes the step again, on the new code: a pass, or the automated dial's write on an
+ * arrival (`doneAt` after the landing). A failing check earns no tick, so it ends nothing. A step finished only after
+ * the press has no record saying it was finished when the press landed.
+ */
+export function finishedOnEarlierCode(plan: PlanLike, step: StepLike, progress: Progress): boolean {
+  if (!writesModelCode(step)) return false;
+  const finished = divergenceAt(plan, step.id)?.finished;
+  if (finished === undefined) return false;
+  const entry = progress.steps[step.id];
+  return entry?.status === 'done' && !(typeof entry.doneAt === 'string' && entry.doneAt > finished.at);
 }
 
 /** The steps this learner has walked: done, or before where they stand now (T-22's definition). */
@@ -310,9 +352,10 @@ export function setCurrent(progress: Progress, stepId: string): Progress {
   return { ...progress, current: stepId };
 }
 
-export function markDone(progress: Progress, stepId: string): Progress {
+/** `at`: when, for `ProgressStep.doneAt` (T-23); a caller that finishes a step the learner's way passes it. */
+export function markDone(progress: Progress, stepId: string, at?: string): Progress {
   const existing = progress.steps[stepId];
-  return { ...progress, steps: { ...progress.steps, [stepId]: { ...existing, status: 'done' } } };
+  return { ...progress, steps: { ...progress.steps, [stepId]: { ...existing, status: 'done', ...(at === undefined ? {} : { doneAt: at }) } } };
 }
 
 export function setDial(progress: Progress, stepId: string, dial: Dial): Progress {

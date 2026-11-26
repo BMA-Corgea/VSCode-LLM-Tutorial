@@ -9,6 +9,23 @@ type: reference
 One entry per lesson, newest first, each citing the ticket or incident it came from. These
 are the things that cost real time and would cost it again.
 
+## A tick has no time: what a change found must go in the change's own record (T-23, 2026-11-26)
+
+T-23's ruling on R9 keeps a finished step's tick and verdict through a re-plan that replaces its code, and its page says
+the code changed since. So the page has to tell a tick earned before the press from one earned after it, and
+`progress.json` could not: a verdict has a time, but the tick the automated dial gives on an arrival had none, and
+"done, no verdict" read the same either side of the press. Two records now say it. The press's own record in `plan.json`
+says D was finished when it landed (`finished`, with the landing's time), in the same atomic write as the plan. The
+step's own record says when it was last finished (`doneAt`), written only by what earns a tick: a passing check, or the
+automated dial's write on an arrival (`finishedOnEarlierCode`, `src/walk/model.ts`).
+
+The first version compared the verdict's time instead, and the blind review found it wrong twice. A failing check made
+since ended the line though it earns no tick; and only the last verdict is kept, so "failed since" and "passed since,
+then failed" looked the same. The time of the last verdict is not the time of the last tick.
+
+When a page must say "this was before the change", write what the change found into the change's own record, and date
+the later state by the event that changes it, not by a neighbouring field that moves for other reasons.
+
 ## A plan's reason argues for the road it recommends, and only a real model shows it (T-22, 2026-11-10)
 
 T-22's first live divergence pressed *Scan the ranges one by one* at `isInRange`, and the model wrote a

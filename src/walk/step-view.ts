@@ -176,7 +176,7 @@ import { codicon } from '../webview/codicons.js';
 import { renderPage, type PageAssets } from '../webview/page.js';
 import { escapeAttr, escapeHtml } from '../webview/html.js';
 import type { AskMessage } from '../tutor/core.js';
-import { FALLBACK_DIAL, MAX_OPTIONS_RENDERED, MODEL_CODE_NOTE, writesModelCode, divergenceAt, fileWriters, optionsTable, planEnds, pressRules, stepsTakenOverBy, takenOverIn, type OptionLike, type PlanLike, type StepLike, type WhySource } from './model.js';
+import { FALLBACK_DIAL, MAX_OPTIONS_RENDERED, MODEL_CODE_NOTE, writesModelCode, divergenceAt, fileWriters, finishedOnEarlierCode, optionsTable, planEnds, pressRules, stepsTakenOverBy, takenOverIn, type OptionLike, type PlanLike, type Progress, type StepLike, type WhySource } from './model.js';
 import { MAX_ASK_TEXT, type StepViewState } from './step-protocol.js';
 import { DERIVED_CODE_MISSING_MESSAGE } from './reference.js';
 
@@ -250,6 +250,8 @@ export const CHOOSE_LABEL = 'Choose this instead';
 export const SUGGESTED_BADGE = 'Suggested';
 /** T-22: on the step whose decision a re-plan followed. */
 export const REPLANNED_NOTE = 'The walk was re-planned from your choice at this step, by the model. What it re-derived is no longer the author\u2019s.';
+/** T-23 (R9, ruled (A)): on a step the learner had finished when a press replaced its code. Its tick and verdict stand. */
+export const EARLIER_CODE_NOTE = 'Your tick here is for this step\u2019s earlier code: the model has rewritten it since. Coming back to this step brings its new code; check your work on it to tick it again.';
 /** T-22: on a step a re-plan wrote from nothing. */
 export const WRITTEN_BY_THE_MODEL_NOTE = 'The model wrote this step when you took a different road. There is no author\u2019s version of it.';
 /** T-22: the control that stops a re-plan in flight. */
@@ -875,7 +877,7 @@ main, section, .option { min-width:0; }
  *     label was not a string, in a render nobody was listening to (security, finding 5).
  *     `planText`/`planId` make every read total.
  */
-function optionsHtml(step: StepLike, choiceNote: unknown, plan: PlanLike, replanning: StepViewState['replanning'], codeMissing: boolean): string {
+function optionsHtml(step: StepLike, choiceNote: unknown, plan: PlanLike, replanning: StepViewState['replanning'], codeMissing: boolean, progress: Progress): string {
   // T-22: the rules the session takes a press by (`pressRules`), so a control is drawn exactly where a press is taken.
   const table = optionsTable(step, pressRules(plan, step));
   // T-22: a step a re-plan wrote from nothing has no author, so its recommended row cannot be
@@ -915,6 +917,9 @@ function optionsHtml(step: StepLike, choiceNote: unknown, plan: PlanLike, replan
     : '';
   const { road, stale } = roadNotes(step, plan);
   const roadNote = road === '' ? '' : `<p class="options-diverged" role="note">${escapeHtml(road)}</p>`;
+  // T-23 (R9): the tick the learner earned here is about the code the press replaced.
+  // Not while the new code cannot be found: the line above says so, and coming back would bring nothing (the review's N1).
+  const earlierNote = !codeMissing && finishedOnEarlierCode(plan, step, progress) ? `<p class="options-diverged options-earlier-code" role="note">${escapeHtml(EARLIER_CODE_NOTE)}</p>` : '';
   const writtenNote = noAuthor ? `<p class="options-diverged" role="note">${escapeHtml(WRITTEN_BY_THE_MODEL_NOTE)}</p>` : '';
   // T-61 (a): the step's code is a model's, and it runs as the learner when they run their app.
   const modelCodeNote = writesModelCode(step) ? `<p class="options-diverged options-model-code" role="note">${escapeHtml(MODEL_CODE_NOTE)}</p>` : '';
@@ -925,7 +930,7 @@ function optionsHtml(step: StepLike, choiceNote: unknown, plan: PlanLike, replan
     : `<p class="options-replanning" id="replan-status" role="status">${codicon('loading', 'lead', { spin: true })}${escapeHtml(planText(replanning.message))} <button type="button" class="btn" id="btn-replan-cancel">${REPLAN_CANCEL_LABEL}</button></p>`;
   // T-22 (code review SF5): a re-derived step whose code is gone says so where its road is drawn.
   const missingNote = codeMissing ? `<p class="options-refused options-missing" role="note">${escapeHtml(DERIVED_CODE_MISSING_MESSAGE)}</p>` : '';
-  const notes = `${running}${refusedNote}${missingNote}${roadNote}${writtenNote}${modelCodeNote}${staleNote}`;
+  const notes = `${running}${refusedNote}${missingNote}${roadNote}${earlierNote}${writtenNote}${modelCodeNote}${staleNote}`;
   const outcome = notes !== '' ? `<div class="options-outcome" id="outcome-choice">${notes}</div>` : '';
   return `${outcome}<ul class="options">${items}</ul>${omittedNote}`;
 }
@@ -1687,7 +1692,7 @@ function bodyHtml(state: StepViewState, skins: SkinsModule): string {
 
   <section>
     <h2>Options</h2>
-    ${optionsHtml(step, state.choiceNote, state.plan, state.replanning, state.derivedCodeMissing === true)}
+    ${optionsHtml(step, state.choiceNote, state.plan, state.replanning, state.derivedCodeMissing === true, state.progress)}
   </section>
 
   <section>
@@ -2202,8 +2207,10 @@ export function renderNoticeHtml(notice: string, assets?: PageAssets): string {
  *     into the node and saves, precisely so it survives a hidden view being torn down. (Its
  *     server-rendered counterpart, `writeNote`, IS in the key — a different node, a different
  *     owner, and nothing on the page keeps it current.)
- *   - **`state.progress`**, which nothing on this page reads any more: the dial it used to be
- *     consulted for is resolved by the session now (see `resolvedDial`).
+ *   - **`state.progress`**, as a whole: the dial it used to be consulted for is resolved by the
+ *     session now (see `resolvedDial`). Two things on the page are drawn from it, and both are
+ *     keyed as what they draw, never as the record: which moves are disabled (`planEnds`) and
+ *     the line that a tick is about code a press replaced (T-23, `finishedOnEarlierCode`).
  *
  * The tutor's DRAFT — what somebody is halfway through typing into the box — is a fifth of the
  * same kind and is not in `StepViewState` at all, so it cannot be listed above. It is worth
@@ -2309,6 +2316,7 @@ export function stepRenderKey(state: StepViewState, skins: SkinsModule): string 
     // T-22: every line under the roads (M1, R3, NF3), and which roads take a press (R3, R11)
     ...((): unknown[] => { const notes = roadNotes(state.step, state.plan); return [keyOf(notes.road), keyOf(notes.stale)]; })(),
     optionsTable(state.step, pressRules(state.plan, state.step)).choosable,
+    state.derivedCodeMissing !== true && finishedOnEarlierCode(state.plan, state.step, state.progress), // T-23 (R9): the line that the tick is about earlier code
     keyOf(decision.why, MAX_PLAN_TEXT),
     decision.whySource,
     [keyOf(witness?.sha), keyOf(witness?.subject), keyOf(witness?.date)],

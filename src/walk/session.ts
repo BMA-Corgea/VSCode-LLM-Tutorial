@@ -228,6 +228,8 @@ import {
   setChosen as setChosenIn,
   optionsTable,
   pressRules,
+  finishedOnEarlierCode,
+  recordFinished,
   takenOverBy,
   writesModelCode,
   MODEL_CODE_NOTE,
@@ -611,6 +613,8 @@ interface ReplanJob {
   done: Promise<void>;
   /** steps the automated dial completed on arrival while this ran: the dial's work, not the learner's (re-review R5) */
   arrivals: Set<string>;
+  /** what the learner had walked when they pressed, which the landing reads again (T-23's review, SF4) */
+  walked?: ReadonlySet<string>;
 }
 
 export interface WalkAdapters {
@@ -1111,8 +1115,9 @@ export class WalkSession {
       this.replanRefused(job, REPLAN_CODE_MISSING);
       return;
     }
-    // At the press: what is walked is what the learner had walked when they chose.
+    // At the press: what is walked is what the learner had walked when they chose. The landing reads it again (T-23).
     const walked = walkedSteps(plan, this.progress);
+    job.walked = walked;
     const replanner = await this.adapters.replanner?.();
     if (this.replan !== job) return;
     if (replanner === undefined) {
@@ -1179,14 +1184,40 @@ export class WalkSession {
       this.replanRefused(job, replanRefusedText(`you finished ${named} while it re-planned, and the new plan would have replaced ${finished.length === 1 ? 'it' : 'them'}. Press the road again to re-plan with your work kept`));
       return;
     }
+    // T-23 (its review's SF4, ruled (a) by the foreman, 2026-11-26): what is walked is read again here. A step the learner
+    // walked since the press, gone past or finished, the automated dial's own arrivals included (that reverses the
+    // re-review's R5 for them), is a walked step, and the press must not replace it. Nor may it put steps they have not
+    // seen behind where they stand now, where they would count as walked. Refused, and said, as the finished work above is:
+    // nothing is changed, and pressing again re-plans from where they are.
+    const walkedThen = job.walked ?? new Set<string>();
+    const walkedNow = walkedSteps(derivedFrom, this.progress);
+    const wentOn = derivedFrom.steps.filter((s) => s.id !== job.stepId && walkedNow.has(s.id) && !walkedThen.has(s.id) && (!stays.has(s.id) || replacedIds.has(s.id)));
+    if (wentOn.length > 0) {
+      const named = wentOn.slice(0, 8).map(stepLabel).join(', ') + (wentOn.length > 8 ? `, and ${wentOn.length - 8} more` : '');
+      this.replanRefused(job, replanRefusedText(`you went on to ${named} while it re-planned, and the new plan would have replaced ${wentOn.length === 1 ? 'it' : 'them'}. Press the road again to re-plan from where you are now`));
+      return;
+    }
+    const standing = this.progress.current === job.stepId ? undefined : derivedFrom.steps.find((s) => s.id === this.progress.current);
+    const standsAt = standing === undefined ? undefined : outcome.plan.steps.find((s) => s.id === standing.id);
+    if (standing !== undefined && standsAt !== undefined && outcome.plan.steps.some((s) => s.ordinal < standsAt.ordinal && !walkedNow.has(s.id))) {
+      this.replanRefused(job, replanRefusedText(`you went on to ${stepLabel(standing)} while it re-planned, and the new plan would have put steps you have not seen behind it. Press the road again to re-plan from where you are now`));
+      return;
+    }
+    // T-23 (R9, ruled (A)): a step the learner had finished keeps its tick and verdict exactly as they left them, though
+    // its code is the model's now. The record of the press says so, which is what lets its page say the tick is about the
+    // code this replaced, and stop saying it once the learner earns a verdict on the new code (`finishedOnEarlierCode`).
+    const dEntry = this.progress.steps[job.stepId];
+    const dNow = outcome.plan.steps.find((s) => s.id === job.stepId);
+    const dFinished = dNow !== undefined && writesModelCode(dNow) && dEntry?.status === 'done';
+    const plan = dFinished ? recordFinished(outcome.plan, job.stepId, new Date().toISOString()) : outcome.plan;
     try {
-      replanner.savePlan(this.target, outcome.plan, derivedFrom);
+      replanner.savePlan(this.target, plan, derivedFrom);
     } catch (err) {
       this.replanRefused(job, replanRefusedText(`the new plan could not be saved: ${messageOf(err)}`));
       return;
     }
     this.replan = undefined;
-    this.plan = outcome.plan;
+    this.plan = plan;
     // A press that re-planned nothing, on a plan that never diverged, has no tree: the request stands as it was.
     this.request = outcome.derivedRoot === null ? request : { ...request, derivedRoot: outcome.derivedRoot };
     this.progress = setChosenIn(this.progress, job.stepId, job.optionId);
@@ -1216,7 +1247,8 @@ export class WalkSession {
     // The steps THIS press wrote: not D, whose own code is counted apart, and not a step an earlier press at D
     // wrote and this one kept (the stopped re-review's NF5).
     const followed = outcome.written.filter((id) => id !== job.stepId).length;
-    const fileAsItWas = ownCode && stepDial(this.progress, job.stepId, request.dial) !== 'manual';
+    // A finished D's page says the way back to the new code (R9), so this does not say it a second time.
+    const fileAsItWas = ownCode && !dFinished && stepDial(this.progress, job.stepId, request.dial) !== 'manual';
     const rewrittenHere = atRewritten && stepDial(this.progress, here, request.dial) !== 'manual';
     this.sayChoice(job, replanDoneText(followed, ownCode, outcome.cost, atD || decided === undefined ? null : stepLabel(decided), fileAsItWas, outcome.keptOnOldRoad?.length ?? 0, rewrittenHere));
     this.commit(false);
@@ -2291,6 +2323,9 @@ export class WalkSession {
     // learner's folder for nothing.
     const before = this.progress;
     const wasDone = this.progress.steps[stepId]?.status === 'done';
+    // T-23 (R9): a tick earned on code a press has since replaced is not this step finished on its new code. The write
+    // below is how automated mode finishes it on that code: arriving with the file in place is what completing it means.
+    const wasEarlier = finishedOnEarlierCode(this.plan, step, this.progress);
 
     // AC6: the never-taught files land BEFORE the first file the learner is shown, so an
     // automated walk's target is complete rather than complete-except-the-lockfile. Once only
@@ -2337,9 +2372,9 @@ export class WalkSession {
     // what says they did. `wasDone` is the guard that keeps this to ONE commit per step: the
     // tree re-fires `goTo` for the step already current, and `git commit` on an unchanged file
     // fails with "nothing to commit", which would surface as a refusal that never happened.
-    const complete = dial === 'automated' && attempt.landed && !wasDone;
+    const complete = dial === 'automated' && attempt.landed && (!wasDone || wasEarlier);
     if (complete) {
-      this.progress = markDoneIn(this.progress, stepId);
+      this.progress = markDoneIn(this.progress, stepId, new Date().toISOString());
       // A re-plan running meanwhile must not take this for the learner's own work (SF6's refusal; re-review R5).
       this.replan?.arrivals.add(stepId);
     }
@@ -2528,18 +2563,22 @@ export class WalkSession {
     this.countCheck(stepId, `verdict:${JSON.stringify([outcome.summary, outcome.report])}`, true);
     this.checks.set(stepId, outcome);
     const wasDone = this.progress.steps[stepId]?.status === 'done';
-    this.progress = setCheck(this.progress, stepId, outcome.report.ok, new Date().toISOString());
+    // T-23 (R9): a tick earned on code a press has since replaced: a pass now is this step finished on its new code, and
+    // committed as a step is when it is finished (SF3 of T-23's review).
+    const wasEarlier = finishedOnEarlierCode(this.plan, step, this.progress);
+    const checkedAt = new Date().toISOString();
+    this.progress = setCheck(this.progress, stepId, outcome.report.ok, checkedAt);
     // One persist, not two: "this check passed" and "this step is done" are the same fact, and
     // writing them separately leaves a window where `progress.json` claims one without the
     // other. A failed check records the verdict and leaves the step pending, which is exactly
     // what the tree needs to draw ✗ on a step the learner is still working on.
-    if (outcome.report.ok) this.progress = markDoneIn(this.progress, stepId);
+    if (outcome.report.ok) this.progress = markDoneIn(this.progress, stepId, checkedAt);
     this.commit(false);
     // ONE commit per step, not one per click. `wasDone` is what makes that true: a learner who
     // presses *Check my work* twice on a step they have already passed would otherwise get a
     // second `git commit` on an unchanged file, which fails with "nothing to commit" and reads
     // in the panel as a refusal — a complaint manufactured by asking the same question twice.
-    if (outcome.report.ok && !wasDone) await this.commitFor(step);
+    if (outcome.report.ok && (!wasDone || wasEarlier)) await this.commitFor(step);
   }
 
   /**

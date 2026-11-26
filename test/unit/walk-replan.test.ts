@@ -1098,10 +1098,11 @@ suite('what a landing meets: a question in flight, a tree that is gone (T-22 re-
     dialCore = dialCoreFor(loaded.loaded);
   });
 
-  // The re-review of the fixes, R5: SF6 refuses a landing that would replace work the learner finished while it
-  // re-planned. In automated mode the dial marks a step done when it writes the step's file on arrival, so moving
-  // on with Next while the re-plan ran stopped a landing the learner had paid for, over work they never did.
-  test('a step the automated dial completed on arrival while it re-planned does not stop the landing (R5)', async () => {
+  // The re-review of the fixes, R5, made a step the automated dial completed on arrival while it re-planned no reason to
+  // stop a landing. T-23's review (SF4) found what that cost: the landing then removed a step the learner had walked
+  // since the press, and moved them back to D without a word. Ruled (a) by the foreman, 2026-11-26: an arrival is
+  // walking, the landing reads what is walked again, and refuses in words (reversing R5 for arrivals).
+  test('a step the automated dial completed on arrival while it re-planned is walked: the landing is refused in words, and nothing changes (T-23, its review\'s SF4, reversing R5)', async () => {
     const plan = fixturePlan();
     plan.steps = plan.steps.map((s) => (s.id === 'st-3-symbol-handle' ? { ...s, kind: 'file' as const, target: { file: 'src/api/routes.ts' } } : s));
     const h = harness({
@@ -1120,8 +1121,11 @@ suite('what a landing meets: a question in flight, a tree that is gone (T-22 re-
         .concat([{ ...plan.steps.find((s) => s.id === 'st-3-symbol-handle')!, id: 'fresh-routes', derivedFrom: D }]).map((s, i) => ({ ...s, ordinal: i + 1 })),
       divergences: [{ stepId: D, answer: ANSWER, staleDependents: [], at: 't', tree: TREE }],
     };
+    const planBefore = fs.readFileSync(path.join(buildDir(h.target), 'plan.json'), 'utf8');
     await finish(h, job, { ok: true, changed: true, plan: next, derivedRoot: h.tree, staleDependents: [], replaced: ['st-3-symbol-handle'], written: ['fresh-routes'], cost: COST });
-    assert.match(h.view().choiceNote ?? '', /^Re-planned/, `the learner did no work there, so the press lands: ${JSON.stringify(h.view().choiceNote)}`);
+    assert.match(h.view().choiceNote ?? '', /^Nothing was changed, and the road is still there to press\. Why: you went on to .*src\/api\/routes\.ts.* while it re-planned/, `the learner walked there, so the press is refused: ${JSON.stringify(h.view().choiceNote)}`);
+    assert.equal(fs.readFileSync(path.join(buildDir(h.target), 'plan.json'), 'utf8'), planBefore, 'and the plan is as it was');
+    assert.equal(h.view().step.id, 'st-3-symbol-handle', 'with the learner where they went');
   });
 
   test('a question at D in flight when the re-plan lands: its answer is put before the line, and not sent as history about the new code (NF7)', async () => {
@@ -1159,13 +1163,16 @@ suite('what a landing meets: a question in flight, a tree that is gone (T-22 re-
   });
   const rewrote = (plan: PlanLike): DivergeOutcome => ({ ok: true, changed: true, plan, derivedRoot: null, staleDependents: [], replaced: ['fresh-1'], written: ['fresh-1'], cost: COST });
 
+  // Scaffolded: an arrival writes a stub and finishes nothing, so the learner standing on the step has not walked it.
+  // (In automated mode the arrival finishes it, and since T-23's SF4 a landing over a step walked since the press is
+  // refused, so this is the case the walk still lands on.)
   test('a step written again under its old id, with the learner on it: what was said about its old code goes, and the landing says to come back (C3)', async () => {
     const first = once();
-    const h = harness({ plan: first, dial: 'automated', navigates: true, core: () => Promise.resolve(dialCore), progress: (p) => setCurrent(markDone(fixtureProgress(p), 'st-1-shape-src'), D) });
+    const h = harness({ plan: first, dial: 'scaffolded', navigates: true, core: () => Promise.resolve(dialCore), progress: (p) => setCurrent(markDone(fixtureProgress(p), 'st-1-shape-src'), D) });
     holdCode(h.tree, ['src/parse.ts', 'src/api/fresh.ts', 'src/fresh.ts']);
     h.session.choose(D, 'author');
     const job = await reachedEngine(h);
-    // While it re-plans the learner moves on: arriving writes the step's old code and says so (the dial's work, R5).
+    // While it re-plans the learner moves on: arriving writes the step's old code, as a stub, and says so.
     h.session.goTo('fresh-1');
     for (let i = 0; i < 200 && !/written for you/.test(h.view().writeNote ?? ''); i += 1) await turns(1);
     assert.match(h.view().writeNote ?? '', /written for you/, 'discriminates: arriving at it wrote its old code, and said so');
