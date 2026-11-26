@@ -848,6 +848,12 @@ main, section, .option { min-width:0; }
    the reason every control below it does less than it says. */
 .reference-note { color:var(--kw); font-size:12px; margin:0 0 14px; overflow-wrap:anywhere; border-left:2px solid var(--status-news); padding-left:8px; }
 .shape-refused { overflow-wrap:anywhere; }
+/* T-172 (T-110's step-panel half): under System, the dial radios and the skin picker draw VS Code's 1 px focusBorder
+   outline on KEYBOARD focus, with the Start form's rules and numbers (src/start/view.ts): the picker's is inset like a
+   field's; the radios' sits 2px outside them, as VS Code's own checkbox ring does. The base sheet's glow alone measured
+   1.30 to 1.48:1 against the background on Dark Modern (T-52's review, F2). A named skin keeps its own. */
+:root:not([data-theme]) .dial input[type=radio]:focus-visible { outline:1px solid var(--focus); outline-offset:2px; }
+:root:not([data-theme]) .panel-foot .skinpick:focus-visible { outline:1px solid var(--focus); outline-offset:-1px; }
 `;
 
 /**

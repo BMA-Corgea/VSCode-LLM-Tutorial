@@ -101,8 +101,9 @@ const CONTROLS = ['.checkbox-field input[type=checkbox]', '.dial input[type=radi
 suite('T-110: the Start form\'s checkbox, dial radios and skin picker show VS Code\'s focus outline under System', () => {
   test('under System each draws VS Code\'s 1 px focusBorder outline on :focus-visible (the base sheet\'s glow alone measured 1.30 to 1.48:1)', () => {
     const css = cssOf(startPage());
-    // The offsets too, the T-52 way (review N2): 1 px outside the small controls, inset in the picker like a field.
-    const offset: Record<string, string> = { '.checkbox-field input[type=checkbox]': '1px', '.dial input[type=radio]': '1px', '.panel-foot .skinpick': '-1px' };
+    // The offsets too, the T-52 way (review N2): 2px outside the small controls (VS Code's own checkbox ring, T-172's N1),
+    // inset in the picker like a field.
+    const offset: Record<string, string> = { '.checkbox-field input[type=checkbox]': '2px', '.dial input[type=radio]': '2px', '.panel-foot .skinpick': '-1px' };
     for (const control of CONTROLS) {
       const decls = declarationsFor(css, `${SYSTEM} ${control}:focus-visible`);
       assert.match(decls, /outline:1px solid var\(--focus\)/, `${control}: no focusBorder outline under System`);

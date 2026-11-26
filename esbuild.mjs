@@ -31,6 +31,7 @@
  *   - test/codicons-screen.test.ts -> dist/test/screen/codicons-screen.test.js (external: vscode, repo-tour, mocha) — the same "screen" host (T-40)
  *   - test/start-fields-screen.test.ts -> dist/test/screen/start-fields-screen.test.js (external: vscode, repo-tour, mocha) — the same "screen" host (T-52)
  *   - test/plan-ends-screen.test.ts -> dist/test/screen/plan-ends-screen.test.js (external: vscode, repo-tour, mocha) — the same "screen" host (T-51)
+ *   - test/step-focus-screen.test.ts -> dist/test/screen/step-focus-screen.test.js (external: vscode, repo-tour, mocha) — the same "screen" host (T-172)
  *   - test/unit/*.test.ts     -> dist/test/unit/*.js           (external: repo-tour, mocha)  — plain mocha, no vscode
  *
  * The unit/vscode-test split is a directory split on purpose: `.vscode-test.mjs`'s own
@@ -195,6 +196,12 @@ const builds = [
     ...shared,
     entryPoints: ['test/plan-ends-screen.test.ts'],
     outfile: 'dist/test/screen/plan-ends-screen.test.js',
+    external: ['vscode', 'repo-tour', 'mocha'],
+  },
+  {
+    ...shared,
+    entryPoints: ['test/step-focus-screen.test.ts'],
+    outfile: 'dist/test/screen/step-focus-screen.test.js',
     external: ['vscode', 'repo-tour', 'mocha'],
   },
   ...(unitEntryPoints.length > 0
