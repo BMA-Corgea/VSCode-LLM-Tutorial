@@ -315,6 +315,48 @@ suite('a symbol press shows the model the file as it stands (T-90, GA-36)', func
     assert.equal(m.asked.length, 0, 'before anything is asked');
   });
 
+  // The review's MF1: the file as it stands must pass the checks its reply will meet, or the press is refused before
+  // anything is asked. A model told to keep what the decision does not change keeps an import its reply may not have.
+  for (const [what, extra, pattern] of [
+    ['a file with no step', "import { limit } from './table.js';\n", /it imports "\.\/table\.js", which is not one of its dependencies' files$/],
+    ['node:child_process', "import { execSync } from 'node:child_process';\n", /it imports "node:child_process", which starts other programs/],
+  ] as const) {
+    test(`MF1: a file that imports ${what} is refused in words before anything is asked`, async () => {
+      const m = rangesModel();
+      const files = { ...MINIATURE, 'lib/table.js': 'export const limit = 10;\n', 'lib/utilities.js': `${extra}${UTILITIES}` };
+      const plan = miniaturePlan();
+      plan.steps = plan.steps.map((st) => (st.id === 'm-range' ? { ...st, target: { ...st.target, startLine: RANGE_LINES[0] + 1, endLine: RANGE_LINES[1] + 1 } } : st));
+      const out = await divergePlan(input(plan, repoOf(files), 'm-range', ['m-lib', 'm-util']), depsFor(m.run, tempDir('file-shown-gs-'), tempDir('file-shown-target-')));
+      assert.equal(out.ok, false, `refused: ${JSON.stringify(out).slice(0, 300)}`);
+      assert.match(out.ok ? '' : out.reason, /^lib\/utilities\.js cannot be re-planned whole, because the model would be asked to keep code a model's file may not have: as it stands, /, `in words: ${JSON.stringify(out.ok ? null : out.reason)}`);
+      assert.match(out.ok ? '' : out.reason, pattern);
+      assert.equal(m.asked.length, 0, 'before anything is asked');
+    });
+  }
+
+  test('MF1, the stylesheet case (ruled): a component that imports its stylesheet is re-planned, and the reply that keeps the import passes', async () => {
+    const APP = "import { useState } from 'react';\nimport './App.css';\n\nexport function sortItems(items: string[]): string[] {\n  return [...items].sort();\n}\n\nexport function App() {\n  const [items] = useState(['b', 'a']);\n  return <ul className=\"app\">{sortItems(items).map((i) => <li key={i}>{i}</li>)}</ul>;\n}\n";
+    const plan = planOf(['src'], [
+      step('t-src', 1, 'src', 'shape', 'src'),
+      step('t-css', 2, 'src', 'file', 'src/App.css'),
+      step('t-app', 3, 'src', 'file', 'src/App.tsx', ['t-css']),
+      step('t-sort', 4, 'src', 'symbol', 'src/App.tsx', ['t-app'], [4, 6]),
+    ]);
+    const asked: Asked[] = [];
+    // An obedient model: it keeps the file and rewrites the decided lines.
+    const run: TutorCore['runLlm'] = (prompt) => {
+      const line = prompt.split('\n').find((l) => l.startsWith('INPUT (JSON): '))!;
+      const inputOf = JSON.parse(line.slice('INPUT (JSON): '.length)) as Record<string, unknown>;
+      asked.push({ task: String(inputOf['task']), input: inputOf, prompt });
+      const current = inputOf['current'] as { content: string } | undefined;
+      const content = (current?.content ?? APP).replace('[...items].sort()', '[...items].sort().reverse()');
+      return Promise.resolve({ text: JSON.stringify(inputOf['task'] === 'code' ? { content } : { steps: [] }), inputTokens: 10, outputTokens: 5, usd: 0.001, metered: true });
+    };
+    const out = await divergePlan(input(plan, repoOf({ 'src/App.css': '.app { color: red; }\n', 'src/App.tsx': APP }), 't-sort', ['t-src', 't-css', 't-app']), depsFor(run, tempDir('file-shown-gs-'), tempDir('file-shown-target-')));
+    assert.ok(out.ok && out.changed, `the press lands: ${JSON.stringify(out).slice(0, 400)}`);
+    assert.ok(asked.some((a) => a.task === 'code' && a.input['current'] !== undefined), 'discriminates: the model was shown the file, import and all');
+  });
+
   /** The repository with `lib/utilities.js` a link to the credentials file beside it (the review's MF2). */
   function linkedToSecrets(): string {
     const repo = repoOf({ ...MINIATURE, '.env': 'API_KEY=sk-live-0123456789abcdef\n' });

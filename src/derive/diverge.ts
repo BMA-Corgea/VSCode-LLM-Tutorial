@@ -333,6 +333,23 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
     }
     const importRules: ImportRules = { ...REPO_IMPORTS, allowsPackage: (name) => packages.has(name) };
 
+    // T-90 (its review's MF1, ruled): the model is shown the file as it stands and asked to keep what the decision does
+    // not change, so the file must pass the checks its reply will meet. One that would not is refused here, before
+    // anything is asked, rather than paid for and refused after, on every press.
+    if (current !== undefined && ownFile !== null) {
+      const allowedNow = new Set(foundationsOf(owner, ownFile).filter((dep) => dep.kind === 'file' && dep.id !== d.id).map((dep) => dep.target.file));
+      const plannedNow = new Set(steps.filter((s) => s.kind === 'file').map((s) => s.target.file));
+      const asItStands = [...plannedNow].filter((p) => languageOf(p) !== undefined).map((p) => ({ path: p, content: p === ownFile ? current.content : contentOf(p) }));
+      const read = await extractAll(deps.dialCore, asItStands);
+      if (typeof read === 'string') return fail(read);
+      const refused = refusalForFile({ path: ownFile }, current.content, read.get(ownFile), allowedNow, plannedNow, asCodeLanguage(languageOf(ownFile)) ?? language, importRules);
+      if (refused !== null) {
+        const prefix = `the derived file ${ownFile} `;
+        const why = refused.refused.startsWith(prefix) ? refused.refused.slice(prefix.length) : refused.refused;
+        return fail(`${ownFile} cannot be re-planned whole, because the model would be asked to keep code a model's file may not have: as it stands, it ${why}`);
+      }
+    }
+
     // ── the question, when anything follows from this decision ──
     deps.onProgress?.('re-planning the steps that follow…');
     const asked = steps.filter((s) => reachedUnits.includes(s));
