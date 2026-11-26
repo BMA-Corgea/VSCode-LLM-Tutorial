@@ -734,6 +734,23 @@ suite('a step the learner finished keeps its tick and verdict, and its page says
     assert.equal(f.w.progress().steps[fresh.id]?.status, 'done', 'discriminates: the dial finished a step the model wrote');
     assert.ok(f.w.notes().includes(MODEL_CODE_NOTE), 'discriminates: a page of model-written code');
     assert.ok(!said(f.w), `another step's page: ${JSON.stringify(f.w.notes())}`);
+    // A step a model wrote, finished before a later press at another finished step: the newest record says its step was
+    // finished, and that record is not this step's (the review's q: the line drawn from the newest record). Manual, where
+    // arriving finishes nothing: an automated arrival would finish the step again and hide a wrong line.
+    const w2 = openWalk('manual');
+    await drain(w2);
+    await go(w2, 's-src');
+    await go(w2, 's-parse');
+    await press(w2, 's-parse');
+    const routes = w2.plan().steps.find((s) => s.derivedFrom === 's-parse' && s.id !== 's-parse' && s.target.file === 'src/api/routes.ts')!;
+    await finish(w2, routes.id);
+    await finish(w2, 's-store');
+    await press(w2, 's-store');
+    assert.match(w2.view().choiceNote ?? '', /^Re-planned/, `discriminates: the second press landed: ${JSON.stringify(w2.view().choiceNote ?? null)}`);
+    assert.notEqual(divergenceAt(w2.plan(), 's-store')?.finished, undefined, 'discriminates: the newest record says its step was finished');
+    await go(w2, routes.id);
+    assert.ok(w2.notes().includes(MODEL_CODE_NOTE), 'discriminates: a page of model-written code');
+    assert.ok(!said(w2), `the newest record is another step's: ${JSON.stringify(w2.notes())}`);
   });
 
   test('AC3: when D\'s new code cannot be found, the page says so, and does not send the learner back for it', async () => {
