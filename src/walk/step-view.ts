@@ -251,7 +251,7 @@ export const SUGGESTED_BADGE = 'Suggested';
 /** T-22: on the step whose decision a re-plan followed. */
 export const REPLANNED_NOTE = 'The walk was re-planned from your choice at this step, by the model. What it re-derived is no longer the author\u2019s.';
 /** T-23 (R9, ruled (A)): on a step the learner had finished when a press replaced its code. Its tick and verdict stand. */
-export const EARLIER_CODE_NOTE = 'You finished this step on its earlier code. The model rewrote it after your choice: come back to this step for the new code, then check your work again.';
+export const EARLIER_CODE_NOTE = 'Your tick here is for this step\u2019s earlier code: the model has rewritten it since. Coming back to this step brings its new code; check your work on it to tick it again.';
 /** T-22: on a step a re-plan wrote from nothing. */
 export const WRITTEN_BY_THE_MODEL_NOTE = 'The model wrote this step when you took a different road. There is no author\u2019s version of it.';
 /** T-22: the control that stops a re-plan in flight. */
@@ -912,7 +912,8 @@ function optionsHtml(step: StepLike, choiceNote: unknown, plan: PlanLike, replan
   const { road, stale } = roadNotes(step, plan);
   const roadNote = road === '' ? '' : `<p class="options-diverged" role="note">${escapeHtml(road)}</p>`;
   // T-23 (R9): the tick the learner earned here is about the code the press replaced.
-  const earlierNote = finishedOnEarlierCode(plan, step, progress) ? `<p class="options-diverged options-earlier-code" role="note">${escapeHtml(EARLIER_CODE_NOTE)}</p>` : '';
+  // Not while the new code cannot be found: the line above says so, and coming back would bring nothing (the review's N1).
+  const earlierNote = !codeMissing && finishedOnEarlierCode(plan, step, progress) ? `<p class="options-diverged options-earlier-code" role="note">${escapeHtml(EARLIER_CODE_NOTE)}</p>` : '';
   const writtenNote = noAuthor ? `<p class="options-diverged" role="note">${escapeHtml(WRITTEN_BY_THE_MODEL_NOTE)}</p>` : '';
   // T-61 (a): the step's code is a model's, and it runs as the learner when they run their app.
   const modelCodeNote = writesModelCode(step) ? `<p class="options-diverged options-model-code" role="note">${escapeHtml(MODEL_CODE_NOTE)}</p>` : '';
@@ -2309,7 +2310,7 @@ export function stepRenderKey(state: StepViewState, skins: SkinsModule): string 
     // T-22: every line under the roads (M1, R3, NF3), and which roads take a press (R3, R11)
     ...((): unknown[] => { const notes = roadNotes(state.step, state.plan); return [keyOf(notes.road), keyOf(notes.stale)]; })(),
     optionsTable(state.step, pressRules(state.plan, state.step)).choosable,
-    finishedOnEarlierCode(state.plan, state.step, state.progress), // T-23 (R9): the line that the tick is about earlier code
+    state.derivedCodeMissing !== true && finishedOnEarlierCode(state.plan, state.step, state.progress), // T-23 (R9): the line that the tick is about earlier code
     keyOf(decision.why, MAX_PLAN_TEXT),
     decision.whySource,
     [keyOf(witness?.sha), keyOf(witness?.subject), keyOf(witness?.date)],

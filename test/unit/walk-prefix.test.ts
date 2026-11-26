@@ -24,7 +24,7 @@ import { divergePlan } from '../../src/derive/diverge.js';
 import type { Dial } from '../../src/start/request.js';
 import type { SkinsModule } from '../../src/start/view.js';
 import { tutorCoreFor, type TutorCore } from '../../src/tutor/core.js';
-import { MODEL_CODE_NOTE, treeModel, walkedSteps, writesModelCode, type PlanLike, type Progress, type ProgressStep, type StepLike } from '../../src/walk/model.js';
+import { MODEL_CODE_NOTE, divergenceAt, treeModel, walkedSteps, writesModelCode, type PlanLike, type Progress, type ProgressStep, type StepLike } from '../../src/walk/model.js';
 import { WalkSession, type Replanner, type WalkAdapters, type WalkView } from '../../src/walk/session.js';
 import { buildDir, loadPlan, loadProgress, loadRequest, saveDivergedPlan, saveProgress } from '../../src/walk/store.js';
 import { EARLIER_CODE_NOTE, renderStepHtml, stepRenderKey } from '../../src/walk/step-view.js';
@@ -80,21 +80,38 @@ function thePlan(): PlanLike {
   };
 }
 
-/** The model: code is a small file that names its path; a re-plan returns one step per step it is asked to replace. */
-function scriptedModel(): TutorCore['runLlm'] {
-  return (prompt) => {
+/** A gate the scripted model waits at before every answer, so a test can act while a re-plan really runs. */
+interface Gate { wait(): Promise<void>; open(): void; readonly calls: number }
+function makeGate(): Gate {
+  let release!: () => void;
+  let calls = 0;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  return { wait: () => { calls += 1; return held; }, open: () => release(), get calls() { return calls; } };
+}
+
+/**
+ * The model: code is a small file that names its path and how many times it has been written, so a press that rewrites
+ * a file always writes new bytes (the review's N3: the same bytes every time hid an arrival's write); a re-plan returns
+ * one step per step it is asked to replace.
+ */
+function scriptedModel(gate?: Gate): TutorCore['runLlm'] {
+  const written = new Map<string, number>();
+  return async (prompt) => {
+    if (gate !== undefined) await gate.wait();
     const line = prompt.split('\n').find((l) => l.startsWith('INPUT (JSON): '))!;
     const input = JSON.parse(line.slice('INPUT (JSON): '.length)) as Record<string, unknown>;
     let text: string;
     if (input['task'] === 'code') {
       const file = (input['node'] as { path: string }).path;
-      text = JSON.stringify({ content: `${MODELS}${JSON.stringify(file)};\n\nexport function handle(body: string): number {\n  return body.length;\n}\n` });
+      const n = (written.get(file) ?? 0) + 1;
+      written.set(file, n);
+      text = JSON.stringify({ content: `${MODELS}${JSON.stringify(file)};\nexport const writing = ${n};\n\nexport function handle(body: string): number {\n  return body.length;\n}\n` });
     } else {
       const decision = input['decision'] as { chosen: string };
       const replacing = input['replacing'] as Array<{ kind: string; chapter: string; path: string; question: string; options: unknown[]; chosen: string; why: string; dependsOn: string[] }>;
       text = JSON.stringify({ steps: replacing.map((r) => ({ kind: r.kind, chapter: r.chapter, path: r.path, question: `${r.question} (following ${decision.chosen})`, options: r.options, recommended: r.chosen, why: r.why, dependsOn: r.dependsOn })) });
     }
-    return Promise.resolve({ text, inputTokens: 10, outputTokens: 5, usd: 0.001, metered: true });
+    return { text, inputTokens: 10, outputTokens: 5, usd: 0.001, metered: true };
   };
 }
 
@@ -184,24 +201,41 @@ function newFolder(dial: Dial, own: Record<string, string> = {}): Folder {
   return { dial, target, repo, gs };
 }
 
-/** A walk over the real engine, on a new folder. `answers` are the learner's to the Overwrite question, in order. */
-function openWalk(dial: Dial, own: Record<string, string> = {}, answers: boolean[] = []): Walk {
-  return walkOn(newFolder(dial, own), answers);
+/**
+ * How a walk is opened. `answers`: the learner's to the Overwrite question, in order (`true` once they run out). `gate`:
+ * the model waits there. `git`: commit per step on, through a git that records every call.
+ */
+interface Opts { answers?: boolean[]; gate?: Gate; git?: string[][] }
+
+/** A walk over the real engine, on a new folder. */
+function openWalk(dial: Dial, own: Record<string, string> = {}, opts: Opts = {}): Walk {
+  return walkOn(newFolder(dial, own), opts);
+}
+
+/** A git inside a work tree, with an identity, that records every call it is asked. */
+function recordingGit(log: string[][]): WalkAdapters['git'] {
+  return (args: string[]): Promise<string> => {
+    log.push([...args]);
+    if (args[0] === 'rev-parse' && args[1] === '--is-inside-work-tree') return Promise.resolve('true\n');
+    if (args[0] === 'rev-parse') return Promise.reject(new Error('no git dir here'));
+    if (args[0] === 'config') return Promise.resolve('someone\n');
+    return Promise.resolve('');
+  };
 }
 
 /** A session on a folder, as opening the walk (or reloading the window) starts one. */
-function walkOn(folder: Folder, answers: boolean[] = []): Walk {
+function walkOn(folder: Folder, opts: Opts = {}): Walk {
   const { dial, target, repo, gs } = folder;
   const core: TutorCore = { ...realCore, runLlm: () => Promise.reject(new Error('a test in walk-prefix.test.ts reached the real model')), availability: () => Promise.resolve({ ok: true, detail: 'stubbed' }) };
   const store = path.join(gs, 'derived');
   const replanner: Replanner = {
     diverge: (input, hooks) => divergePlan(input, {
       ledger: hooks.ledger, isCancelled: hooks.isCancelled, onProgress: hooks.onProgress,
-      settings: { core, provider: 'claude', model: 'm', timeoutMs: 5_000, run: scriptedModel() }, globalStorageRoot: gs, dialCore, target,
+      settings: { core, provider: 'claude', model: 'm', timeoutMs: 5_000, run: scriptedModel(opts.gate) }, globalStorageRoot: gs, dialCore, target,
     }),
     savePlan: (t, p, before) => { saveDivergedPlan(t, p, undefined, before); },
   };
-  const queue = [...answers];
+  const queue = [...(opts.answers ?? [])];
   const adapters: WalkAdapters = {
     setTree: () => undefined, setPanel: () => undefined, setStatus: () => undefined,
     revealEditor: () => undefined, clearEditor: () => undefined, openFile: () => undefined,
@@ -212,8 +246,8 @@ function walkOn(folder: Folder, answers: boolean[] = []): Walk {
     core: () => Promise.resolve(dialCore),
     readText: (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return undefined; } },
     confirmOverwrite: () => Promise.resolve(queue.length > 0 ? queue.shift()! : true),
-    git: () => Promise.reject(new Error('no git here')),
-    commitPerStep: () => false,
+    git: opts.git === undefined ? () => Promise.reject(new Error('no git here')) : recordingGit(opts.git),
+    commitPerStep: () => opts.git !== undefined,
     replanner: () => Promise.resolve(replanner),
   };
   const session = WalkSession.open(target, adapters);
@@ -414,6 +448,8 @@ interface Pressed {
   folderBefore: Map<string, string>;
   bytesBefore: Map<string, Buffer>;
   walked: Set<string>;
+  /** the code of each walked step a model wrote, as the engine reads it, before the press */
+  codeBefore: Map<string, string>;
   planAfter: PlanLike;
   progressAfter: Progress;
   folderAfter: Map<string, string>;
@@ -433,17 +469,18 @@ async function walkThenPress(dial: Dial, shape: Shape): Promise<Pressed> {
     if (fs.lstatSync(abs).isFile()) bytesBefore.set(rel, fs.readFileSync(abs));
   }
   const walked = walkedSteps(planBefore, progressBefore);
+  const codeBefore = new Map([...walked].filter((id) => id !== d && writesModelCode(planBefore.steps.find((s) => s.id === id)!)).map((id) => [id, w.reference(id)] as const));
   const records = (planBefore['divergences'] as unknown[] | undefined)?.length ?? 0;
   await press(w, d);
   assert.match(w.view().choiceNote ?? '', /^Re-planned/, `discriminates: the press landed: ${JSON.stringify(w.view().choiceNote ?? null)}`);
   const planAfter = w.plan();
   assert.equal((planAfter['divergences'] as unknown[] | undefined)?.length, records + 1, 'discriminates: the press is on the record');
-  return { w, d, planBefore, progressBefore, folderBefore, bytesBefore, walked, planAfter, progressAfter: w.progress(), folderAfter: snapshot(w.target) };
+  return { w, d, planBefore, progressBefore, folderBefore, bytesBefore, walked, codeBefore, planAfter, progressAfter: w.progress(), folderAfter: snapshot(w.target) };
 }
 
 /** What a walked step is, in the plan: everything but its place in the order, which is pinned apart. */
 const asWalked = (s: StepLike | undefined): unknown => (s === undefined ? undefined : {
-  id: s.id, kind: s.kind, decision: s.decision, target: s.target, scaffold: s.scaffold, dependsOn: s.dependsOn, witness: s.witness, derivedFrom: s.derivedFrom ?? null,
+  id: s.id, kind: s.kind, chapter: s.chapter, decision: s.decision, target: s.target, scaffold: s.scaffold, dependsOn: s.dependsOn, witness: s.witness, derivedFrom: s.derivedFrom ?? null,
 });
 
 const inOrder = (plan: PlanLike, ids: ReadonlySet<string>): string[] => [...plan.steps].sort((a, b) => a.ordinal - b.ordinal).filter((s) => ids.has(s.id)).map((s) => s.id);
@@ -491,10 +528,14 @@ suite('a re-plan never touches the walked prefix or the learner\'s disk (T-23)',
           const before = r.planBefore.steps.find((s) => s.id === id);
           const after = r.planAfter.steps.find((s) => s.id === id);
           assert.ok(after !== undefined, `walked step ${id} is still in the plan`);
-          assert.deepEqual(asWalked(after), asWalked(before), `walked step ${id} comes back with the same id, kind, decision, target, scaffold, dependsOn and witness`);
+          assert.deepEqual(asWalked(after), asWalked(before), `walked step ${id} comes back with the same id, kind, chapter, decision, target, scaffold, dependsOn and witness`);
           assert.deepEqual(r.progressAfter.steps[id], r.progressBefore.steps[id], `walked step ${id}'s record (status, check, choice, dial, conversation) is as the learner left it`);
         }
-        assert.deepEqual(inOrder(r.planAfter, r.walked), inOrder(r.planBefore, r.walked), 'the walked steps keep their order');
+        const withD = new Set([...r.walked, r.d]);
+        assert.deepEqual(inOrder(r.planAfter, withD), inOrder(r.planBefore, withD), 'the walked steps keep their order, and their places either side of the step pressed');
+        // A walked step a model wrote is its code too: the tree the press writes carries it byte for byte (the review's SF6).
+        if (shape.name.includes('after an earlier press')) assert.ok(r.codeBefore.size > 0, 'discriminates: a walked step an earlier press wrote');
+        for (const [id, code] of r.codeBefore) assert.equal(r.w.reference(id), code, `walked step ${id}'s code, which a model wrote, is byte for byte what it was`);
         const dAt = r.planBefore.steps.find((s) => s.id === r.d)!.ordinal;
         for (const s of r.planBefore.steps.filter((x) => x.ordinal < dAt)) {
           assert.equal(r.planAfter.steps.find((x) => x.id === s.id)?.ordinal, s.ordinal, `${s.id}, before the step pressed, keeps its place`);
@@ -509,8 +550,8 @@ suite('a re-plan never touches the walked prefix or the learner\'s disk (T-23)',
 // ── R9, ruled (A): a finished D keeps its record, and its page says its code changed since ─────────────
 
 /** A learner who finished D on its earlier code, in the dial given, and pressed another road there. */
-async function finishedThenPressed(dial: Dial, d = 's-parse'): Promise<{ w: Walk; record: ProgressStep }> {
-  const w = openWalk(dial, dial === 'manual' ? { 'src/parse.ts': '// the learner\'s own src/parse.ts\n' } : {});
+async function finishedThenPressed(dial: Dial, d = 's-parse', opts: Opts = {}): Promise<{ w: Walk; record: ProgressStep }> {
+  const w = openWalk(dial, dial === 'manual' ? { 'src/parse.ts': '// the learner\'s own src/parse.ts\n' } : {}, opts);
   await drain(w);
   await go(w, 's-src');
   if (d === 's-handle') { await go(w, 's-parse'); await go(w, 's-store'); await go(w, 's-api'); await go(w, 's-routes'); }
@@ -523,6 +564,24 @@ async function finishedThenPressed(dial: Dial, d = 's-parse'): Promise<{ w: Walk
 }
 
 const said = (w: Walk): boolean => w.notes().includes(EARLIER_CODE_NOTE);
+
+/** The learner leaves D and comes back: the dial writes its new code, or its stub, or outlines it. */
+async function comeBack(w: Walk, d = 's-parse'): Promise<void> {
+  await go(w, 's-store');
+  await go(w, d);
+}
+
+/** For a test acting while a re-plan is held at the gate, which `settled()` would wait for. */
+async function until(cond: () => boolean, what: string, ms = 10_000): Promise<void> {
+  const t0 = Date.now();
+  while (!cond()) {
+    if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+  }
+}
+
+/** The commits the walk made of one file. */
+const commitsOf = (log: string[][], rel: string): number => log.filter((a) => a[0] === 'commit' && a.some((arg) => arg.endsWith(rel))).length;
 
 suite('a step the learner finished keeps its tick and verdict, and its page says its code changed since (T-23, R9 ruled A)', function () {
   this.timeout(60_000);
@@ -543,17 +602,15 @@ suite('a step the learner finished keeps its tick and verdict, and its page says
     test(`AC3, ${dial}: D keeps its tick and verdict exactly, the tree ticks it, and its page says its code changed since`, async () => {
       const { w, record } = await finishedThenPressed(dial);
       const now = w.progress().steps['s-parse']!;
-      assert.deepEqual({ status: now.status, check: now.check, dial: now.dial }, { status: record.status, check: record.check, dial: record.dial }, 'D\'s tick and verdict are as the learner left them');
+      assert.deepEqual({ status: now.status, check: now.check, dial: now.dial, doneAt: now.doneAt }, { status: record.status, check: record.check, dial: record.dial, doneAt: record.doneAt }, 'D\'s tick and verdict are as the learner left them');
       assert.equal(record.check?.ok, true, 'discriminates: D had a passing verdict');
       assert.equal(now.chosen, 'alt-1', 'and the press is recorded');
       assert.ok(said(w), `D's page says its code changed since: ${JSON.stringify(w.notes())}`);
       assert.ok(w.notes().includes(MODEL_CODE_NOTE), 'beside the line that says a model wrote it');
-      assert.equal((w.notes().match(/come back to this step/g) ?? []).length, 1, `the way back to the new code is said once: ${JSON.stringify(w.notes())}`);
+      assert.equal((w.notes().match(/[Cc]om(?:e|ing) back to this step/g) ?? []).length, 1, `the way back to the new code is said once: ${JSON.stringify(w.notes())}`);
       await go(w, 's-store');
       const node = treeModel(w.plan(), w.progress()).flatMap((c) => c.steps).find((s) => s.id === 's-parse')!;
       assert.deepEqual({ status: node.status, check: node.check }, { status: 'done', check: 'pass' }, 'the tree still ticks D');
-      await go(w, 's-parse');
-      assert.ok(said(w), 'and its page still says why');
     });
   }
 
@@ -562,6 +619,43 @@ suite('a step the learner finished keeps its tick and verdict, and its page says
     const now = w.progress().steps['s-handle']!;
     assert.deepEqual({ status: now.status, check: now.check }, { status: record.status, check: record.check });
     assert.ok(said(w), `D's page says it: ${JSON.stringify(w.notes())}`);
+  });
+
+  test('AC3: a tick the automated dial gave on an arrival, with no verdict, is said too', async () => {
+    const w = openWalk('automated');
+    await drain(w);
+    await go(w, 's-src');
+    await go(w, 's-parse');
+    assert.equal(w.progress().steps['s-parse']?.status, 'done', 'discriminates: the dial ticked D on arrival');
+    assert.equal(w.progress().steps['s-parse']?.check, undefined, 'discriminates: with no verdict');
+    await press(w, 's-parse');
+    assert.match(w.view().choiceNote ?? '', /^Re-planned/);
+    assert.ok(said(w), `a tick earned on the earlier code: ${JSON.stringify(w.notes())}`);
+  });
+
+  test('AC3: pressed again at D before it is finished again, the page still says it', async () => {
+    const { w } = await finishedThenPressed('manual');
+    await press(w, 's-parse', 'author');
+    assert.match(w.view().choiceNote ?? '', /^Re-planned/, `discriminates: the second press landed: ${JSON.stringify(w.view().choiceNote ?? null)}`);
+    assert.ok(said(w), `the tick is still the one earned before the first press: ${JSON.stringify(w.notes())}`);
+  });
+
+  test('AC3: finished on the earlier code while the re-plan ran, the page says it', async () => {
+    const gate = makeGate();
+    const w = openWalk('manual', { 'src/parse.ts': '// the learner\'s own src/parse.ts\n' }, { gate });
+    await drain(w);
+    await go(w, 's-src');
+    await go(w, 's-parse');
+    write(w.target, 'src/parse.ts', w.reference('s-parse'));
+    w.session.choose('s-parse', 'alt-1');
+    await until(() => gate.calls > 0, 'the re-plan to reach the model');
+    assert.notEqual(w.progress().steps['s-parse']?.status, 'done', 'discriminates: D was not finished at the press');
+    w.session.runCheck();
+    await until(() => w.progress().steps['s-parse']?.status === 'done', 'the check to pass while the re-plan runs');
+    gate.open();
+    await drain(w);
+    assert.match(w.view().choiceNote ?? '', /^Re-planned/, `discriminates: the press landed: ${JSON.stringify(w.view().choiceNote ?? null)}`);
+    assert.ok(said(w), `finished on the author's code while it re-planned: ${JSON.stringify(w.notes())}`);
   });
 
   test('AC3: the page still says it after a reload', async () => {
@@ -573,38 +667,61 @@ suite('a step the learner finished keeps its tick and verdict, and its page says
     assert.ok(said(again), `said again, from the record on disk: ${JSON.stringify(again.notes())}`);
   });
 
-  for (const dial of DIALS) {
-    test(`AC3, ${dial}: once the learner checks D again on its new code, the page stops saying it`, async () => {
-      const { w } = await finishedThenPressed(dial);
-      await go(w, 's-store');
-      await go(w, 's-parse'); // arriving: the dial writes the new code, or its stub, or outlines it
-      if (dial !== 'automated') write(w.target, 'src/parse.ts', w.reference('s-parse'));
-      assert.ok(fs.readFileSync(path.join(w.target, 'src/parse.ts'), 'utf8').startsWith(MODELS), 'discriminates: the new code is in the learner\'s file');
-      assert.ok(said(w), 'discriminates: said until the learner checks again');
+  for (const dial of ['manual', 'scaffolded'] as const) {
+    test(`AC3, ${dial}: coming back brings the new code, and the line stands until a pass on it; a failing check ends nothing`, async () => {
+      // scaffolded: the learner keeps their file when asked, so it is still the earlier code when they check.
+      const { w } = await finishedThenPressed(dial, 's-parse', dial === 'scaffolded' ? { answers: [false] } : {});
+      await comeBack(w);
+      if (dial === 'manual') assert.ok((w.view().shape?.signatures ?? []).some((line) => line.includes('handle')), 'discriminates: back at D, the outline is the new code\'s');
+      assert.ok(said(w), 'back at D, the tick is still the earlier code\'s, and the words are still true');
       w.session.runCheck();
       await drain(w);
-      assert.equal(w.progress().steps['s-parse']?.check?.ok, true, 'discriminates: the new verdict passed');
-      assert.ok(!said(w), `a verdict on the new code is not about the earlier code: ${JSON.stringify(w.notes())}`);
+      assert.equal(w.progress().steps['s-parse']?.check?.ok, false, 'discriminates: the check on the new code failed');
+      assert.ok(said(w), 'a failing check earns no tick: the tick is still the earlier code\'s');
+      write(w.target, 'src/parse.ts', w.reference('s-parse'));
+      w.session.runCheck();
+      await drain(w);
+      assert.equal(w.progress().steps['s-parse']?.check?.ok, true, 'discriminates: the new code passed');
+      assert.ok(!said(w), `a pass on the new code is its tick: ${JSON.stringify(w.notes())}`);
+      write(w.target, 'src/parse.ts', 'export const broken = true;\n');
+      w.session.runCheck();
+      await drain(w);
+      assert.equal(w.progress().steps['s-parse']?.check?.ok, false, 'discriminates: a later check failed');
+      assert.ok(!said(w), 'the tick is the new code\'s now, and a later failing check does not make it the earlier code\'s');
     });
   }
 
+  test('AC3, automated: coming back writes the new code, which finishes D on it: the line goes, with no check asked for', async () => {
+    const { w } = await finishedThenPressed('automated');
+    await comeBack(w);
+    assert.ok(fs.readFileSync(path.join(w.target, 'src/parse.ts'), 'utf8').startsWith(MODELS), 'discriminates: the new code is in the learner\'s file');
+    assert.ok(!said(w), `arriving with the new code in place is what finishing an automated step means: ${JSON.stringify(w.notes())}`);
+    assert.ok((w.progress().steps['s-parse']?.doneAt ?? '') > (divergenceAt(w.plan(), 's-parse')?.finished?.at ?? '~'), 'finished again since the press');
+  });
+
+  test('AC3, automated: kept their own file when asked, the tick stays the earlier code\'s', async () => {
+    const { w } = await finishedThenPressed('automated', 's-parse', { answers: [false] });
+    await comeBack(w);
+    assert.ok(!fs.readFileSync(path.join(w.target, 'src/parse.ts'), 'utf8').startsWith(MODELS), 'discriminates: the learner kept the earlier code');
+    assert.ok(said(w), `nothing finished D on its new code: ${JSON.stringify(w.notes())}`);
+  });
+
   test('AC3: a D finished only after the press is never said to be finished on its earlier code', async () => {
     // Automated, and the learner kept their own file the first time they were asked, so D was not finished at the press.
-    const w = openWalk('automated', { 'src/parse.ts': '// the learner\'s own src/parse.ts\n' }, [false]);
+    const w = openWalk('automated', { 'src/parse.ts': '// the learner\'s own src/parse.ts\n' }, { answers: [false] });
     await drain(w);
     await go(w, 's-src');
     await go(w, 's-parse');
     assert.equal(w.progress().steps['s-parse']?.status ?? 'pending', 'pending', 'discriminates: D was not finished at the press');
     await press(w, 's-parse');
     assert.match(w.view().choiceNote ?? '', /^Re-planned/);
-    await go(w, 's-store');
-    await go(w, 's-parse'); // asked again, and this time the learner takes the new code: arriving finishes D
+    await comeBack(w); // asked again, and this time the learner takes the new code: arriving finishes D
     assert.equal(w.progress().steps['s-parse']?.status, 'done', 'discriminates: D was finished on its new code');
-    assert.equal(w.progress().steps['s-parse']?.check, undefined, 'discriminates: with no verdict to tell it apart by time');
+    assert.equal(w.progress().steps['s-parse']?.check, undefined, 'discriminates: with no verdict to tell it apart by');
     assert.ok(!said(w), `D was finished on its new code: ${JSON.stringify(w.notes())}`);
   });
 
-  test('AC3: not said on a D that was not finished, nor on another step\'s page', async () => {
+  test('AC3: not said on a D that was not finished, nor on the page of another step a model wrote', async () => {
     const w = openWalk('manual', { 'src/parse.ts': '// the learner\'s own src/parse.ts\n' });
     await drain(w);
     await go(w, 's-src');
@@ -612,9 +729,61 @@ suite('a step the learner finished keeps its tick and verdict, and its page says
     await press(w, 's-parse');
     assert.match(w.view().choiceNote ?? '', /^Re-planned/);
     assert.ok(!said(w), `D was not finished: ${JSON.stringify(w.notes())}`);
-    const f = await finishedThenPressed('manual');
-    await go(f.w, 's-store');
-    assert.ok(!said(f.w), 'not on another step\'s page');
+    const f = await finishedThenPressed('automated');
+    const fresh = f.w.plan().steps.find((s) => s.derivedFrom === 's-parse' && s.id !== 's-parse' && s.kind === 'file')!;
+    await go(f.w, fresh.id);
+    assert.equal(f.w.progress().steps[fresh.id]?.status, 'done', 'discriminates: the dial finished a step the model wrote');
+    assert.ok(f.w.notes().includes(MODEL_CODE_NOTE), 'discriminates: a page of model-written code');
+    assert.ok(!said(f.w), `another step's page: ${JSON.stringify(f.w.notes())}`);
+  });
+
+  test('AC3: when D\'s new code cannot be found, the page says so, and does not send the learner back for it', async () => {
+    const { w } = await finishedThenPressed('manual');
+    fs.rmSync(path.join(w.folder.gs, 'derived'), { recursive: true, force: true });
+    w.session.dispose();
+    const again = walkOn(w.folder);
+    await drain(again);
+    assert.equal(again.view().derivedCodeMissing, true, 'discriminates: D\'s new code cannot be found');
+    assert.ok(renderStepHtml({ ...again.view(), skin: 'system' }, SKINS).includes('options-missing'), `discriminates: the page says so: ${JSON.stringify(again.notes())}`);
+    assert.ok(!said(again), `coming back would bring nothing: ${JSON.stringify(again.notes())}`);
+  });
+
+  test('AC3, with commit per step on: finishing D again on its new code commits it, after a failing check, and once', async () => {
+    const log: string[][] = [];
+    const { w } = await finishedThenPressed('manual', 's-parse', { git: log });
+    assert.equal(commitsOf(log, 'src/parse.ts'), 1, `discriminates: finishing D the first time committed it: ${JSON.stringify(log.filter((a) => a[0] === 'commit'))}`);
+    await comeBack(w);
+    w.session.runCheck();
+    await drain(w);
+    assert.equal(w.progress().steps['s-parse']?.check?.ok, false, 'discriminates: the check on the earlier code failed');
+    assert.equal(commitsOf(log, 'src/parse.ts'), 1, 'a failing check commits nothing');
+    write(w.target, 'src/parse.ts', w.reference('s-parse'));
+    w.session.runCheck();
+    await drain(w);
+    assert.equal(commitsOf(log, 'src/parse.ts'), 2, 'the pass on the new code commits it');
+    w.session.runCheck();
+    await drain(w);
+    assert.equal(commitsOf(log, 'src/parse.ts'), 2, 'and once: another pass commits nothing more');
+  });
+
+  test('AC3, with commit per step on: automated, coming back with the new code commits it, once', async () => {
+    const log: string[][] = [];
+    const { w } = await finishedThenPressed('automated', 's-parse', { git: log });
+    assert.equal(commitsOf(log, 'src/parse.ts'), 1, `discriminates: the dial's first finish committed D: ${JSON.stringify(log.filter((a) => a[0] === 'commit'))}`);
+    await comeBack(w);
+    assert.equal(commitsOf(log, 'src/parse.ts'), 2, 'arriving with the new code finishes D on it, and commits it');
+    await comeBack(w);
+    assert.equal(commitsOf(log, 'src/parse.ts'), 2, 'and once: arriving again commits nothing more');
+  });
+
+  test('AC3: when a step was finished survives a verdict the store drops, so a hand-edited verdict cannot bring the line back', () => {
+    const target = tempDir('walk-prefix-store-');
+    const plan = thePlan();
+    fs.mkdirSync(buildDir(target), { recursive: true });
+    fs.writeFileSync(path.join(buildDir(target), 'progress.json'), JSON.stringify({ schemaVersion: 1, current: 's-parse', steps: { 's-parse': { status: 'done', check: { ok: 'yes' }, doneAt: '2026-11-26T01:00:00.000Z' } } }));
+    const loaded = loadProgress(target, plan).steps['s-parse'];
+    assert.equal(loaded?.check, undefined, 'discriminates: the malformed verdict is dropped');
+    assert.equal(loaded?.doneAt, '2026-11-26T01:00:00.000Z', 'and when the step was finished is kept with the rest of the record');
   });
 
   test('AC3: the line moves the panel\'s repaint key, so it is drawn when it comes and goes', async () => {
@@ -622,7 +791,7 @@ suite('a step the learner finished keeps its tick and verdict, and its page says
     const view = w.view();
     const withLine = { ...view, skin: 'system' };
     const entry = view.progress.steps['s-parse']!;
-    const without = { ...withLine, progress: { ...view.progress, steps: { ...view.progress.steps, 's-parse': { ...entry, check: { ok: true, at: '2999-01-01T00:00:00.000Z' } } } } };
+    const without = { ...withLine, progress: { ...view.progress, steps: { ...view.progress.steps, 's-parse': { ...entry, doneAt: '2999-01-01T00:00:00.000Z' } } } };
     assert.ok(renderStepHtml(withLine, SKINS).includes(EARLIER_CODE_NOTE) && !renderStepHtml(without, SKINS).includes(EARLIER_CODE_NOTE), 'discriminates: one page draws the line and the other does not');
     assert.notEqual(stepRenderKey(withLine, SKINS), stepRenderKey(without, SKINS));
   });

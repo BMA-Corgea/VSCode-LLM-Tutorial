@@ -228,6 +228,7 @@ import {
   setChosen as setChosenIn,
   optionsTable,
   pressRules,
+  finishedOnEarlierCode,
   recordFinished,
   takenOverBy,
   writesModelCode,
@@ -1186,7 +1187,7 @@ export class WalkSession {
     const dEntry = this.progress.steps[job.stepId];
     const dNow = outcome.plan.steps.find((s) => s.id === job.stepId);
     const dFinished = dNow !== undefined && writesModelCode(dNow) && dEntry?.status === 'done';
-    const plan = dFinished ? recordFinished(outcome.plan, job.stepId, dEntry?.check?.at ?? null) : outcome.plan;
+    const plan = dFinished ? recordFinished(outcome.plan, job.stepId, new Date().toISOString()) : outcome.plan;
     try {
       replanner.savePlan(this.target, plan, derivedFrom);
     } catch (err) {
@@ -2300,6 +2301,9 @@ export class WalkSession {
     // learner's folder for nothing.
     const before = this.progress;
     const wasDone = this.progress.steps[stepId]?.status === 'done';
+    // T-23 (R9): a tick earned on code a press has since replaced is not this step finished on its new code. The write
+    // below is how automated mode finishes it on that code: arriving with the file in place is what completing it means.
+    const wasEarlier = finishedOnEarlierCode(this.plan, step, this.progress);
 
     // AC6: the never-taught files land BEFORE the first file the learner is shown, so an
     // automated walk's target is complete rather than complete-except-the-lockfile. Once only
@@ -2346,9 +2350,9 @@ export class WalkSession {
     // what says they did. `wasDone` is the guard that keeps this to ONE commit per step: the
     // tree re-fires `goTo` for the step already current, and `git commit` on an unchanged file
     // fails with "nothing to commit", which would surface as a refusal that never happened.
-    const complete = dial === 'automated' && attempt.landed && !wasDone;
+    const complete = dial === 'automated' && attempt.landed && (!wasDone || wasEarlier);
     if (complete) {
-      this.progress = markDoneIn(this.progress, stepId);
+      this.progress = markDoneIn(this.progress, stepId, new Date().toISOString());
       // A re-plan running meanwhile must not take this for the learner's own work (SF6's refusal; re-review R5).
       this.replan?.arrivals.add(stepId);
     }
@@ -2537,18 +2541,22 @@ export class WalkSession {
     this.countCheck(stepId, `verdict:${JSON.stringify([outcome.summary, outcome.report])}`, true);
     this.checks.set(stepId, outcome);
     const wasDone = this.progress.steps[stepId]?.status === 'done';
-    this.progress = setCheck(this.progress, stepId, outcome.report.ok, new Date().toISOString());
+    // T-23 (R9): a tick earned on code a press has since replaced: a pass now is this step finished on its new code, and
+    // committed as a step is when it is finished (SF3 of T-23's review).
+    const wasEarlier = finishedOnEarlierCode(this.plan, step, this.progress);
+    const checkedAt = new Date().toISOString();
+    this.progress = setCheck(this.progress, stepId, outcome.report.ok, checkedAt);
     // One persist, not two: "this check passed" and "this step is done" are the same fact, and
     // writing them separately leaves a window where `progress.json` claims one without the
     // other. A failed check records the verdict and leaves the step pending, which is exactly
     // what the tree needs to draw ✗ on a step the learner is still working on.
-    if (outcome.report.ok) this.progress = markDoneIn(this.progress, stepId);
+    if (outcome.report.ok) this.progress = markDoneIn(this.progress, stepId, checkedAt);
     this.commit(false);
     // ONE commit per step, not one per click. `wasDone` is what makes that true: a learner who
     // presses *Check my work* twice on a step they have already passed would otherwise get a
     // second `git commit` on an unchanged file, which fails with "nothing to commit" and reads
     // in the panel as a refusal — a complaint manufactured by asking the same question twice.
-    if (outcome.report.ok && !wasDone) await this.commitFor(step);
+    if (outcome.report.ok && (!wasDone || wasEarlier)) await this.commitFor(step);
   }
 
   /**

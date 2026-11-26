@@ -117,6 +117,8 @@ function withCheckedVerdicts(progress: Progress): Progress {
       // T-21: the learner's choice survives a malformed verdict too — dropping it here would undo a
       // divergence silently, on the next load, for a reason the learner never sees.
       ...(typeof step.chosen === 'string' ? { chosen: step.chosen } : {}),
+      // T-23: when it was last finished, which tells a tick on new code from one on code a press replaced.
+      ...(typeof step.doneAt === 'string' ? { doneAt: step.doneAt } : {}),
     };
     changed = true;
   }
