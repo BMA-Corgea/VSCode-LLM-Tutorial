@@ -1754,7 +1754,8 @@ const CLIENT_SCRIPT = `
   // from a page the walk has left (src/walk/step-protocol.ts, handleStepMessage). Nothing on this page posts any other way.
   function press(type, payload) {
     var message = payload || {};
-    message.stepId = stepId;
+    // Read at the press, as T-21's Choose always did: the page's own markup says which step it was drawn for.
+    message.stepId = mainEl ? mainEl.getAttribute('data-step-id') : null;
     post(type, message);
   }
 
