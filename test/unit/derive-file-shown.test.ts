@@ -315,6 +315,29 @@ suite('a symbol press shows the model the file as it stands (T-90, GA-36)', func
     assert.equal(m.asked.length, 0, 'before anything is asked');
   });
 
+  /** The repository with `lib/utilities.js` a link to the credentials file beside it (the review's MF2). */
+  function linkedToSecrets(): string {
+    const repo = repoOf({ ...MINIATURE, '.env': 'API_KEY=sk-live-0123456789abcdef\n' });
+    fs.rmSync(path.join(repo, 'lib/utilities.js'));
+    fs.symlinkSync('../.env', path.join(repo, 'lib/utilities.js'));
+    return repo;
+  }
+
+  test('AC4: a symbol step at a link to a credentials file is refused before anything is asked, and the secret reaches no question (the review\'s MF2)', async () => {
+    const m = rangesModel();
+    const out = await divergePlan(input(miniaturePlan(), linkedToSecrets(), 'm-range', ['m-lib', 'm-util']), depsFor(m.run, tempDir('file-shown-gs-'), tempDir('file-shown-target-')));
+    assert.equal(out.ok, false, `refused: ${JSON.stringify(out)}`);
+    assert.match(out.ok ? '' : out.reason, /^lib\/utilities\.js is not a file the extension shows a model \(is a link to a file that /, `in words: ${JSON.stringify(out)}`);
+    assert.equal(m.asked.length, 0, 'before anything is asked');
+  });
+
+  test('a file press whose file imports that link shows the model none of the secret either (the same rule, for what a question builds on)', async () => {
+    const m = rangesModel();
+    await divergePlan(input(miniaturePlan(), linkedToSecrets(), 'm-lookup', ['m-lib', 'm-util', 'm-range', 'm-data']), depsFor(m.run, tempDir('file-shown-gs-'), tempDir('file-shown-target-')));
+    assert.ok(codeQuestion(m.asked, 'lib/lookup.js') !== undefined, `discriminates: the press asked for lookup.js's code: ${JSON.stringify(m.asked.map((a) => a.task))}`);
+    assert.deepEqual(m.asked.filter((a) => a.prompt.includes('sk-live-0123456789abcdef')).map((a) => a.task), [], 'no question carries the secret');
+  });
+
   test('AC5: a code question with nothing to show is byte for byte the one main builds; at a symbol press, the re-plan question is too', async () => {
     assert.equal(sha(codePrompt(MAIN.codeInput)), MAIN.codeSha, 'a code question with no file as it stands is main\'s, byte for byte');
     const m = rangesModel();
