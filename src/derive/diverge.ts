@@ -28,14 +28,14 @@ import path from 'node:path';
 import type { DialCore } from '../dial/core.js';
 import { languageOf } from '../dial/core.js';
 import { readReference, taughtFileWithheld } from '../dial/writer.js';
-import { fileWriters, takenOverIn, treeNamedBy, type ChapterLike, type PlanDivergence, type PlanLike, type StepLike } from '../walk/model.js';
+import { fileWriters, roadItsCodeFollows, takenOverIn, treeNamedBy, type ChapterLike, type PlanDivergence, type PlanLike, type StepLike } from '../walk/model.js';
 import { askOnce, newTally, type DeriveAskDeps } from './ask.js';
 import { boilerplateRanges, lineCountOf, loadBearingRanges, stepIdFor, type DeriveCost, type ExtractLike } from './assemble.js';
 import { costOf, extractAll, providerRefusal, REPO_IMPORTS, refusalForFile, thrownSentence, type ImportRules } from './engine.js';
 import { ancestorsOf, downstreamOf, externalDependencies, insertInOrder, keptBy, type GraphNode } from './graph.js';
 import {
-  codePrompt, parseCodeReply, parseReplanReply, replanPrompt, whyForRoad,
-  type DecisionForPrompt, type DependencyForPrompt, type PathRules, type ReplanReply, type ShownStep,
+  codePrompt, parseCodeReply, parseReplanReply, replanPrompt, unsoundCodeText, whyForRoad,
+  type CurrentFileForPrompt, type DecisionForPrompt, type DependencyForPrompt, type PathRules, type ReplanReply, type ShownStep,
 } from './prompt.js';
 import { writeReferenceTree, type DerivedFile } from './tree.js';
 import { DERIVE_LIMITS, isDeriveRefusal, type CodeLanguage, type DeriveRefusal, type DerivedChapter, type DerivedNode } from './types.js';
@@ -215,6 +215,10 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
 
     const owner = fileStepOf(d, writers);
     const ownFile = d.kind === 'shape' ? null : owner.target.file;
+    // T-90 (GA-36): a symbol press is shown the file it rewrites, and a file it cannot be shown whole is refused here,
+    // before anything is asked.
+    const current = d.kind === 'symbol' && ownFile !== null ? currentFileOf(d, ownFile, referenceRoot, derivedRoot) : undefined;
+    if (current !== undefined && isDeriveRefusal(current)) return fail(current.refused);
     const graph = graphOf(steps, writers);
     const { replaced: reached } = keptBy(graph, owner.id, walked);
     const downstream = downstreamOf(graph, owner.id);
@@ -329,6 +333,23 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
     }
     const importRules: ImportRules = { ...REPO_IMPORTS, allowsPackage: (name) => packages.has(name) };
 
+    // T-90 (its review's MF1, ruled): the model is shown the file as it stands and asked to keep what the decision does
+    // not change, so the file must pass the checks its reply will meet. One that would not is refused here, before
+    // anything is asked, rather than paid for and refused after, on every press.
+    if (current !== undefined && ownFile !== null) {
+      const allowedNow = new Set(foundationsOf(owner, ownFile).filter((dep) => dep.kind === 'file' && dep.id !== d.id).map((dep) => dep.target.file));
+      const plannedNow = new Set(steps.filter((s) => s.kind === 'file').map((s) => s.target.file));
+      const asItStands = [...plannedNow].filter((p) => languageOf(p) !== undefined).map((p) => ({ path: p, content: p === ownFile ? current.content : contentOf(p) }));
+      const read = await extractAll(deps.dialCore, asItStands);
+      if (typeof read === 'string') return fail(read);
+      const refused = refusalForFile({ path: ownFile }, current.content, read.get(ownFile), allowedNow, plannedNow, asCodeLanguage(languageOf(ownFile)) ?? language, importRules);
+      if (refused !== null) {
+        const prefix = `the derived file ${ownFile} `;
+        const why = refused.refused.startsWith(prefix) ? refused.refused.slice(prefix.length) : refused.refused;
+        return fail(`${ownFile} cannot be re-planned whole, because the model would be asked to keep code a model's file may not have: as it stands, it ${why}`);
+      }
+    }
+
     // ── the question, when anything follows from this decision ──
     deps.onProgress?.('re-planning the steps that follow…');
     const asked = steps.filter((s) => reachedUnits.includes(s));
@@ -384,8 +405,8 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
       if (typeof extracts === 'string') return refuse(extracts);
       return refusalForFile({ path: file }, content, extracts.get(file), allowed, plannedFiles, asCodeLanguage(languageOf(file)) ?? language, importRules);
     };
-    const writeFile = async (file: string, ticket: string, chapter: DecisionForPrompt, node: DecisionForPrompt, dependencies: DependencyForPrompt[], allowed: ReadonlySet<string>): Promise<DeriveRefusal | null> => {
-      const code = await askOnce(deps, ticket, codePrompt({ idea: `The application in the repository "${nameOf(plan)}".`, title: nameOf(plan), language: asCodeLanguage(languageOf(file)) ?? language, chapter, node: { ...node, isEntry: false }, dependencies }), async (t) => {
+    const writeFile = async (file: string, ticket: string, chapter: DecisionForPrompt, node: DecisionForPrompt, dependencies: DependencyForPrompt[], allowed: ReadonlySet<string>, shownAsItStands?: CurrentFileForPrompt): Promise<DeriveRefusal | null> => {
+      const code = await askOnce(deps, ticket, codePrompt({ idea: `The application in the repository "${nameOf(plan)}".`, title: nameOf(plan), language: asCodeLanguage(languageOf(file)) ?? language, chapter, node: { ...node, isEntry: false }, ...(shownAsItStands === undefined ? {} : { current: shownAsItStands }), dependencies }), async (t) => {
         const reply = parseCodeReply(t, file);
         if (isDeriveRefusal(reply)) return ofTheAnswer(reply);
         const refused = await judged(file, reply.content, allowed);
@@ -401,7 +422,7 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
       // What D's file stood on, never a step at D's own file (see `dEdges` below).
       const fileDeps = foundationsOf(owner, ownFile).filter((dep) => dep.kind === 'file' && dep.id !== d.id);
       const dependencies: DependencyForPrompt[] = fileDeps.map((dep) => ({ ...decisionOf(dep, roadOf(dep)), ...shownContent(dep.target.file, written, contentOf, referenceRoot) }));
-      const refused = await writeFile(ownFile, `derive:code:${d.id}`, shapeDecision(d.chapter), { ...decisionOf(d, answer), path: ownFile }, dependencies, new Set(fileDeps.map((dep) => dep.target.file)));
+      const refused = await writeFile(ownFile, `derive:code:${d.id}`, shapeDecision(d.chapter), { ...decisionOf(d, answer), path: ownFile }, dependencies, new Set(fileDeps.map((dep) => dep.target.file)), current);
       if (refused !== null) return fail(refused.refused);
     }
     for (const f of inDependencyOrder(merged.fresh.filter((x) => x.node.kind === 'file'))) {
@@ -483,6 +504,49 @@ export async function divergePlan(input: DivergeInput, deps: DivergeDeps): Promi
   } catch (err) {
     return fail(`the re-plan stopped unexpectedly: ${thrownSentence(err)}`);
   }
+}
+
+/**
+ * T-90 (GA-36, the frozen spec's rulings 1 and 2): the file a symbol press rewrites, as the engine reads every file it
+ * shows (the tree an earlier re-plan wrote, else the repository), with the lines the decision is about and the label of
+ * the road it follows. Refused, in a sentence, when it cannot be shown whole: a file the extension never ships to a model,
+ * one it cannot read, or one past the bound a reply is held to (the model returns the file whole, and a model shown part
+ * of a file rewrites the rest from nothing, T-22's N1).
+ */
+function currentFileOf(d: StepLike, file: string, referenceRoot: string, derivedRoot: string | null): CurrentFileForPrompt | DeriveRefusal {
+  // By the name the plan spells and by the real name behind a link, as the tutor and the reproduce copy ask (T-92:
+  // `config.ts -> .env` is `.env`; the review's MF2).
+  const withheld = taughtFileWithheld(referenceRoot, file);
+  if (withheld !== null) return refuse(`${file} is not a file the extension shows a model (${withheld}), so its code cannot be re-planned`);
+  const fromDerived = derivedRoot === null ? null : readReference(derivedRoot, file);
+  const read = fromDerived !== null && 'text' in fromDerived ? fromDerived : readReference(referenceRoot, file);
+  if (!('text' in read)) return refuse(`${file} could not be read (${read.refused}), so its code cannot be re-planned`);
+  const content = read.text;
+  const lines = content.split('\n').length - (content.endsWith('\n') ? 1 : 0);
+  if (content.length > DERIVE_LIMITS.maxFileChars || lines > DERIVE_LIMITS.maxFileLines) {
+    const size = lines > DERIVE_LIMITS.maxFileLines ? `${lines} lines, more than the ${DERIVE_LIMITS.maxFileLines}` : `${content.length} characters, more than the ${DERIVE_LIMITS.maxFileChars}`;
+    return refuse(`${file} is ${size} one press can rewrite whole, so re-planning it would drop what your choice does not change`);
+  }
+  const unsound = unsoundCodeText(content, file);
+  if (unsound !== null) return refuse(`${file} is not a file one press can rewrite whole (${unsound})`);
+  const road = d.decision.options.find((o) => o.id === roadItsCodeFollows(d))?.label ?? '';
+  const startLine = typeof d.target.startLine === 'number' ? d.target.startLine : 1;
+  const endLine = typeof d.target.endLine === 'number' ? d.target.endLine : lines;
+  // The comment straight above the symbol is the symbol's: a docstring that argues for the author's road is rewritten with
+  // it, or the model is told to keep the argument (T-90's review, SF1: AC12's docstring says "Binary search").
+  return { content, lines: { startLine: withLeadingComment(content, startLine), endLine }, road };
+}
+
+/** The first line of the comment block that ends on the line straight above `startLine` (1-based), or `startLine`. */
+function withLeadingComment(content: string, startLine: number): number {
+  const all = content.split('\n');
+  let top = startLine;
+  for (let i = startLine - 2; i >= 0; i -= 1) {
+    const t = (all[i] ?? '').trim();
+    if (t.length === 0 || !(t.startsWith('/*') || t.startsWith('*') || t.startsWith('//') || t.startsWith('#'))) break;
+    top = i + 1;
+  }
+  return top;
 }
 
 /**

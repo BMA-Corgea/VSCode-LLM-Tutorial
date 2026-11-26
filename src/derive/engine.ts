@@ -173,7 +173,13 @@ export function unsoundFileReason(
       }
       continue;
     }
-    if (imp.raw.startsWith('.')) return `imports ${quote(imp.raw)}, which is not one of its dependencies' files`;
+    if (imp.raw.startsWith('.')) {
+      // T-90 (the foreman's ruling on its review's MF1): a file that is not code (a stylesheet) that this file depends on is
+      // inside the plan. The extract reads code only, so its import never resolves; named by its path, it is let through.
+      const named = path.posix.normalize(path.posix.join(importerDir, imp.raw));
+      if (languageOf(named) === undefined && allowedFiles.has(named)) continue;
+      return `imports ${quote(imp.raw)}, which is not one of its dependencies' files`;
+    }
     if (language !== 'python') {
       if (!isBuiltin(imp.raw) && !rules.allowsPackage(packageOf(imp.raw))) return `imports the package ${quote(imp.raw)}, which would need installing`;
       continue;
