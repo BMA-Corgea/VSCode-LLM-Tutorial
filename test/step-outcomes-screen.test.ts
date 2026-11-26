@@ -143,6 +143,13 @@ function assertTallPage(reading: Reading): void {
 suite('T-42: the real panel keeps the outcome of a press in view', function () {
   this.timeout(120_000);
 
+  // T-123 (T-83 review 6): a test mocha abandons at its timeout never reaches drive()'s `finally`, so the slowed git would
+  // stay on PATH for every test after it. The suite's teardown runs whether the test passed, failed or timed out.
+  let shimmedFrom: string | undefined;
+  teardown(() => {
+    if (shimmedFrom !== undefined) { process.env.PATH = shimmedFrom; shimmedFrom = undefined; }
+  });
+
   /** `refuseTheCommit` (T-83): the walk's git is a machine's with no identity, as GitHub's runner is, so the
    *  commit a passing check makes is refused on any machine. Each call is also 0.3 s slower, so the refusal is
    *  drawn by a repaint of its own after the verdict's, as it is on CI, and never merged into the verdict's. */
@@ -160,6 +167,7 @@ suite('T-42: the real panel keeps the outcome of a press in view', function () {
         dirs.push(shim);
         fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\nsleep 0.3\nGIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 exec ${JSON.stringify(realGit)} "$@"\n`, { mode: 0o755 });
         restorePath = process.env.PATH;
+        shimmedFrom = restorePath;
         process.env.PATH = `${shim}${path.delimiter}${process.env.PATH ?? ''}`;
       }
       await api._walk.openAt(await tallTutorial(dirs));
@@ -219,7 +227,7 @@ suite('T-42: the real panel keeps the outcome of a press in view', function () {
         modelReplies: (how) => { reply = how; },
       });
     } finally {
-      if (restorePath !== undefined) process.env.PATH = restorePath;
+      if (restorePath !== undefined) { process.env.PATH = restorePath; shimmedFrom = undefined; }
       api._walk.useTutorCore(undefined);
       api._walk.session()?.dispose();
       screen.close();
