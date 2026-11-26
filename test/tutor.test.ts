@@ -92,10 +92,12 @@ import type { ExtensionApi } from '../src/extension.js';
 import { NOT_ONE_FILE } from '../src/tutor/context.js';
 import type { LlmChoice, LlmReply, TutorCore } from '../src/tutor/core.js';
 import { getTranscript } from '../src/tutor/transcript.js';
-import type { WalkSession } from '../src/walk/session.js';
+import { STALE_PRESS, type WalkSession } from '../src/walk/session.js';
+import { detoursRoot } from '../src/detour/store.js';
 import { loadPlan, loadProgress } from '../src/walk/store.js';
 import { writeFixtureTarget } from './unit/walk-fixtures.js';
 import { recordBuiltHere } from './support/built-here.js';
+import { pressOnPage } from './support/press.js';
 
 const EXTENSION_ID = 'bma-corgea.build-tutorials';
 
@@ -435,7 +437,7 @@ suite('AC1/AC2 — the answer lands in the panel and on disk, under the step it 
     await useCore(core);
     await goTo(session, STEPS.file);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'Why not keep it inline?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'Why not keep it inline?' } });
     await session.settled();
 
     const expected = [
@@ -461,7 +463,7 @@ suite('AC1/AC2 — the answer lands in the panel and on disk, under the step it 
     await useCore((await recordingCore('The parser stays one job.')).core);
 
     await goTo(session, STEPS.file);
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'about parse.ts' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'about parse.ts' } });
     await session.settled();
 
     await goTo(session, STEPS.handle);
@@ -471,7 +473,7 @@ suite('AC1/AC2 — the answer lands in the panel and on disk, under the step it 
       'a step nobody has asked about has an EMPTY conversation — the previous step\'s must not follow the learner across',
     );
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'about routes.ts' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'about routes.ts' } });
     await session.settled();
     assert.deepEqual(
       panel.getStateForTest()?.transcript.map((turn) => turn.content),
@@ -523,7 +525,7 @@ suite('AC3 — the prompt is the core\'s own, and the step is really in it', () 
     await useCore(core);
     await goTo(session, STEPS.file);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'Why is this its own file?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'Why is this its own file?' } });
     await session.settled();
 
     const sent = calls[0];
@@ -565,7 +567,7 @@ suite('AC3 — the prompt is the core\'s own, and the step is really in it', () 
     await useCore(core);
     await goTo(session, STEPS.file);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'Why is this its own file?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'Why is this its own file?' } });
     await session.settled();
 
     assert.equal(panel.getStateForTest()?.tutor?.accepted, undefined, 'nothing was sent, so the page keeps what they typed');
@@ -573,7 +575,7 @@ suite('AC3 — the prompt is the core\'s own, and the step is really in it', () 
 
     const { core: working } = await recordingCore('Because a tokenizer has one job.');
     await useCore(working);
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'Why is this its own file?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'Why is this its own file?' } });
     await session.settled();
 
     assert.ok(tutorSection(panel).includes('data-accepted="Why is this its own file?"'),
@@ -608,7 +610,7 @@ suite('a chapter\'s own directory is not something to send (security review, fin
     await useCore(core);
     await goTo(session, STEPS.shape);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'What is supposed to go in here?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'What is supposed to go in here?' } });
     await session.settled();
 
     const sent = calls[0];
@@ -629,7 +631,7 @@ suite('a chapter\'s own directory is not something to send (security review, fin
     await useCore(core);
     await goTo(session, STEPS.file);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'Why is this its own file?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'Why is this its own file?' } });
     await session.settled();
 
     assert.ok(calls[0]?.prompt.includes(AUTHOR_ONLY_LINE), 'a step whose target is one file still sends git\'s own diff of it');
@@ -658,7 +660,7 @@ suite('nothing in this file can reach a model', () => {
     await useCore(await coreWith());
     await goTo(session, STEPS.file);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'anything at all' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'anything at all' } });
     await session.settled();
 
     const state = panel.getStateForTest();
@@ -708,7 +710,7 @@ suite('AC4 — an unreachable provider is answered in the provider\'s own words'
     await goTo(session, STEPS.file);
     await showPanel(panel);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'is anybody there?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'is anybody there?' } });
     await session.settled();
     await settle();
 
@@ -746,7 +748,7 @@ suite('AC4 — an unreachable provider is answered in the provider\'s own words'
     breakTheProvider();
     await goTo(session, STEPS.file);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'is anybody there?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'is anybody there?' } });
     await session.settled();
 
     assert.deepEqual(panel.getStateForTest()?.transcript, [], 'a refused ask leaves no half-conversation behind');
@@ -791,7 +793,7 @@ suite('AC5 — a reply renders as text, and a fence is the only markup it can pr
     await goTo(session, STEPS.file);
     await showPanel(panel);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'how does this panel stay safe?' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'how does this panel stay safe?' } });
     await session.settled();
     await settle();
 
@@ -842,7 +844,7 @@ suite('a cancelled ask stops waiting, and its answer never arrives afterwards', 
     await goTo(session, STEPS.file);
     await showPanel(panel);
 
-    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'a question I will walk away from' } });
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'a question I will walk away from' } });
     await waitFor('the ask to reach the thinking state', () => panel.getStateForTest()?.tutor?.thinking === true);
     await settle();
     assert.deepEqual(
@@ -851,7 +853,7 @@ suite('a cancelled ask stops waiting, and its answer never arrives afterwards', 
       'while an ask is in flight the page offers Cancel and says so, and Ask is not merely disabled but absent',
     );
 
-    panel.dispatchForTest({ type: 'tutor:cancel' });
+    pressOnPage(panel, { type: 'tutor:cancel' });
     await settle();
 
     assert.equal(panel.getStateForTest()?.tutor?.thinking, false, 'Cancel is synchronous: the spinner goes NOW, not when the model gets round to it');
@@ -879,5 +881,105 @@ suite('a cancelled ask stops waiting, and its answer never arrives afterwards', 
       ['user'],
       'nor is it written to progress.json, where it would come back on the next window',
     );
+  });
+});
+
+// ── T-50: a stale page's press, through the REGISTERED panel ───────────────────────────────────────────────────────────
+
+/**
+ * T-50, the money and file presses through the real panel (`dispatchForTest`, the listener's own `onMessage`): a page
+ * drawn for one step whose press arrives after the walk has moved on sends nothing to the model, writes nothing and
+ * records nothing, and the panel says so. Each test then makes the same press from the current page (`pressOnPage`), so
+ * the stand-in, the disk and the transcript are shown able to see what the stale press did not do.
+ */
+suite('T-50 — a press from a page for a step the walk has left, through the registered panel', () => {
+  const DETOUR_REPLY = JSON.stringify({
+    title: 'A vending machine',
+    domain: 'vending machines',
+    files: [
+      { path: 'coins.ts', content: 'export const VALUES = [5, 10, 25];\n' },
+      { path: 'tray.ts', content: 'export const EMPTY = [];\n' },
+    ],
+    stops: [
+      { file: 'coins.ts', startLine: 1, endLine: 1, text: 'one idea, one file' },
+      { file: 'tray.ts', startLine: 1, endLine: 1, text: 'and it knows nothing about coins' },
+      { file: 'coins.ts', startLine: 1, endLine: 1, text: 'which is the whole point' },
+    ],
+  });
+
+  async function detourFiles(): Promise<string[]> {
+    const root = detoursRoot((await getApi())._context.globalStorageUri.fsPath);
+    const found: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(path.join(dir, entry.name));
+        else found.push(path.join(dir, entry.name));
+      }
+    };
+    if (fs.existsSync(root)) walk(root);
+    return found.sort();
+  }
+
+  teardown(async () => {
+    await teardownTutor();
+    fs.rmSync(detoursRoot((await getApi())._context.globalStorageUri.fsPath), { recursive: true, force: true });
+  });
+
+  test('tutor:ask: nothing is sent to the model or recorded on the step the learner moved to, and the panel says so', async () => {
+    const { target } = await newTutorial();
+    const { session, panel } = await openWalk(target);
+    const { calls, core } = await recordingCore('an answer nobody should pay for');
+    await useCore(core);
+    await goTo(session, STEPS.file);
+
+    panel.dispatchForTest({ type: 'tutor:ask', payload: { text: 'Why not keep it inline?', stepId: STEPS.handle } });
+    await session.settled();
+    assert.equal(calls.length, 0, 'a stale page\'s question was sent to the model, on the learner\'s account');
+    assert.deepEqual(getTranscript(loadProgress(target, loadPlan(target)), STEPS.file), [], 'and recorded on the step the learner moved to');
+    assert.equal(panel.getStateForTest()?.choiceNote, STALE_PRESS, 'the panel says why nothing happened');
+
+    pressOnPage(panel, { type: 'tutor:ask', payload: { text: 'Why not keep it inline?' } });
+    await session.settled();
+    assert.equal(calls.length, 1, 'discriminates: the same question from the current page is sent');
+  });
+
+  for (const type of ['detour:start', 'detour:regenerate'] as const) {
+    test(`${type}: nothing is sent to the model and no example is written for the step the learner moved to`, async () => {
+      const { target } = await newTutorial();
+      const { session, panel } = await openWalk(target);
+      const { calls, core } = await recordingCore(DETOUR_REPLY);
+      await useCore(core);
+      await goTo(session, STEPS.file);
+      const before = await detourFiles();
+
+      panel.dispatchForTest({ type, payload: { stepId: STEPS.handle } });
+      await session.settled();
+      assert.equal(calls.length, 0, `a stale ${type} asked the model for an example, on the learner's account`);
+      assert.deepEqual(await detourFiles(), before, `a stale ${type} wrote an example`);
+      assert.equal(panel.getStateForTest()?.choiceNote, STALE_PRESS);
+
+      pressOnPage(panel, { type });
+      await session.settled();
+      assert.equal(calls.length, 1, `discriminates: the same ${type} from the current page asks`);
+      assert.notDeepEqual(await detourFiles(), before, 'and writes its example');
+    });
+  }
+
+  test('dial:set to automated: the learner\'s file is not written, and the dial of the step they moved to is unchanged', async () => {
+    const { target } = await newTutorial();
+    // Nothing to overwrite, so an automated dial on this step writes without asking: the press alone decides.
+    fs.rmSync(path.join(target, 'src/parse.ts'));
+    const { session, panel } = await openWalk(target);
+    await goTo(session, STEPS.file);
+
+    panel.dispatchForTest({ type: 'dial:set', payload: { dial: 'automated', stepId: STEPS.handle } });
+    await session.settled();
+    assert.equal(fs.existsSync(path.join(target, 'src/parse.ts')), false, 'a stale dial change wrote the learner\'s file');
+    assert.equal(panel.getStateForTest()?.dial, 'manual', 'and set the dial of the step the learner moved to');
+    assert.equal(panel.getStateForTest()?.choiceNote, STALE_PRESS);
+
+    pressOnPage(panel, { type: 'dial:set', payload: { dial: 'automated' } });
+    await session.settled();
+    assert.equal(fs.existsSync(path.join(target, 'src/parse.ts')), true, 'discriminates: the same change from the current page writes it');
   });
 });

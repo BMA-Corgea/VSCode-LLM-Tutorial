@@ -146,8 +146,8 @@ export interface WalkSessionLike {
   setDial(stepId: string, dial: Dial): void;
   /** T-21: the learner takes a road at a step. */
   choose(stepId: string, optionId: string): void;
-  /** T-21: a press from a page drawn for some other step, answered on the current one. */
-  refuseStaleChoice(stepId: string): void;
+  /** T-21, T-50: a press from a page drawn for some other step, answered on the current one. */
+  refuseStalePress(stepId: string, press: string): void;
   /** T-22: stops the re-plan in flight. */
   cancelReplan(): void;
   /**
@@ -290,7 +290,7 @@ export class StepViewProvider implements vscode.WebviewViewProvider, vscode.Disp
       returnFromDetour: () => { this.deps.session()?.returnFromDetour(); },
       persistDial: (stepId: string, dial: Dial) => { this.deps.session()?.setDial(stepId, dial); },
       choose: (stepId: string, optionId: string) => { this.deps.session()?.choose(stepId, optionId); },
-      refuseStaleChoice: (stepId: string) => { this.deps.session()?.refuseStaleChoice(stepId); },
+      refuseStalePress: (stepId: string, press: string) => { this.deps.session()?.refuseStalePress(stepId, press); },
       cancelReplan: () => { this.deps.session()?.cancelReplan(); },
       persistSkin: (name: string) => {
         // Updated here, not merely taken from `handleStepMessage`'s returned state: `setView`

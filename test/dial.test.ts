@@ -72,6 +72,7 @@ import { WalkSession, type WalkAdapters } from '../src/walk/session.js';
 import { CHECK_HEADING, SHAPE_HEADING, SHAPE_NOTE_MESSAGE } from '../src/walk/step-view.js';
 import { loadPlan, loadProgress, loadRequest, saveProgress } from '../src/walk/store.js';
 import { recordBuiltHere } from './support/built-here.js';
+import { pressOnPage } from './support/press.js';
 
 const EXTENSION_ID = 'bma-corgea.build-tutorials';
 
@@ -723,7 +724,7 @@ suite('a failed check reaches the real tree as a ✗ (AC5)', () => {
     await goTo(session, step.id);
 
     // The panel's own *Check my work* button, through the real message path.
-    panel.dispatchForTest({ type: 'step:check' });
+    pressOnPage(panel, { type: 'step:check' });
     await session.settled();
 
     const view = session.getView();
@@ -781,7 +782,7 @@ suite('a failed check reaches the real tree as a ✗ (AC5)', () => {
 
     const { session, tree, panel } = await openWalk(target);
     await goTo(session, step.id);
-    panel.dispatchForTest({ type: 'step:check' });
+    pressOnPage(panel, { type: 'step:check' });
     await session.settled();
 
     assert.equal(session.getView()?.check?.report.ok, true, 'a renamed local must still pass — the check is structural');

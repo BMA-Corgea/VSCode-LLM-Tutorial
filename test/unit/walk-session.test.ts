@@ -75,7 +75,7 @@ import {
 import type { AskMessage, Availability, LlmReply, TutorCore } from '../../src/tutor/core.js';
 import { getTranscript } from '../../src/tutor/transcript.js';
 import { CHOICE_ALREADY_TAKEN, CHOICE_NOT_AN_OPTION, CHOICE_STALE_PAGE, REPLAN_NOTHING_FOLLOWS, WalkSession, type WalkAdapters, type WalkView } from '../../src/walk/session.js';
-import { MAX_OPTION_ID, handleStepMessage, parseStepMessage } from '../../src/walk/step-protocol.js';
+import { MAX_OPTION_ID, handleStepMessage, parseStepMessage, type StepEffects } from '../../src/walk/step-protocol.js';
 import { commitSubject } from '../../src/dial/commit.js';
 import type { DivergeOutcome } from '../../src/derive/diverge.js';
 import { fixturePlan, fixtureProgress, repoTourShapedPlan, writeFixtureTarget } from './walk-fixtures.js';
@@ -1007,7 +1007,7 @@ suite('a press from a page for a step the walk has left (T-21, AC2 — code revi
     handleStepMessage({ ...view, skin: 'system' }, parsed, {
       goTo: (id) => { session.goTo(id); },
       choose: (step, option) => { session.choose(step, option); },
-      refuseStaleChoice: (step) => { session.refuseStaleChoice(step); },
+      refuseStalePress: (step, press) => { session.refuseStalePress(step, press); },
       openFile: nothing, runCheck: nothing, reproduce: nothing, persistDial: nothing, persistSkin: nothing, ask: nothing,
       cancelAsk: nothing, clearConversation: nothing, startDetour: nothing, regenerateDetour: nothing, returnFromDetour: nothing, cancelReplan: nothing,
     });
@@ -1042,7 +1042,7 @@ suite('a press from a page for a step the walk has left (T-21, AC2 — code revi
   test('one page\'s Next then Choose before its reload (a quick double action): the choice lands nowhere (security S3)', () => {
     const { session, fake } = opened({ plan: repoTourShapedPlan() });
     session.goTo(A);
-    deliver(session, { type: 'step:next' });
+    deliver(session, { type: 'step:next', payload: { stepId: A } }); // pressed on A's own page
     assert.equal(session.getView()?.step.id, NEXT_AFTER_A, 'the Next really moved the host');
     deliver(session, choose(A, 'alt-2'));
     assert.equal(fake.stored()?.steps[A]?.chosen, undefined);
@@ -1099,7 +1099,7 @@ suite('a press from a page for a step the walk has left (T-21, AC2 — code revi
   test('a stale page cannot be used to name the target: the host answers only for its own current step', () => {
     const { session } = opened({ plan: repoTourShapedPlan() });
     session.goTo(A);
-    session.refuseStaleChoice('st-99-from-the-old-plan');
+    session.refuseStalePress('st-99-from-the-old-plan', 'step:choose');
     assert.equal(session.getView()?.choiceNote, undefined, 'an unknown step is ignored entirely, like choose');
   });
 });
@@ -4485,6 +4485,233 @@ suite('a tutorial this editor did not build reads no reference, and says why (T-
     await session.settled();
     assert.equal(lastView(fake)?.referenceNote, undefined, 'a tutorial built here carries the note');
     assert.equal(fs.readFileSync(path.join(target, FILE), 'utf8'), `export const diary = '${MARKER}';\n`, 'automated did not write the built reference\'s file');
+    session.dispose();
+  });
+});
+
+// ── T-50: a stale page's press, driven through the real parser and protocol into a real session ──────────────────────
+
+/**
+ * T-50 (the foreman's ruling: every press): a page drawn for step A whose press arrives after the walk has moved to B
+ * must not ask, bill, write, check or move anything on B, and the page for B says so, in T-21's place and words.
+ * Each press goes the way a real one goes: the real parser, the real protocol, and every effect wired onto THIS session
+ * exactly as the panel wires it (`StepViewProvider`'s effects, src/walk/step-panel.ts), looked up by name, so the rule is
+ * tested wherever it sits. Each test drives the same press from B's own page as well: the harness can see the ask,
+ * the write and the move it says did not happen.
+ */
+suite('T-50: a press from a page for a step the walk has left asks, bills, writes, checks and moves nothing', () => {
+  const STALE_WORDS = 'That press was for a step you have since left, so nothing was done.';
+  const A = 'st-1-shape-src';
+  const B = 'st-2-file-parse';
+
+  /** The panel's effects onto this session, every one of them, as `step-panel.ts` maps them. */
+  function wired(session: WalkSession): StepEffects {
+    return new Proxy({}, {
+      get: (_target, name) => {
+        if (name === 'persistDial') return (stepId: string, dial: Dial) => { session.setDial(stepId, dial); };
+        if (name === 'persistSkin') return () => undefined;
+        const method = (session as unknown as Record<string, unknown>)[String(name)];
+        if (typeof method !== 'function') throw new Error(`the panel wires ${String(name)}, which this session does not have`);
+        return (...args: unknown[]) => { (method as (...a: unknown[]) => unknown).apply(session, args); };
+      },
+    }) as StepEffects;
+  }
+
+  function deliverPress(session: WalkSession, type: string, payload: Record<string, unknown>, stepId: string): void {
+    const view = session.getView();
+    assert.ok(view, 'there is a walk to press in');
+    const parsed = parseStepMessage({ type, payload: { ...payload, stepId } });
+    assert.ok(parsed, `the page's press did not parse: ${type}`);
+    handleStepMessage({ ...view, skin: 'system' }, parsed, wired(session));
+  }
+
+  const noteOf = (session: WalkSession): string | undefined => session.getView()?.choiceNote;
+
+  function filesUnder(dir: string): string[] {
+    const found: string[] = [];
+    const walk = (rel: string): void => {
+      for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+        const next = rel === '' ? entry.name : `${rel}/${entry.name}`;
+        if (entry.isDirectory()) walk(next);
+        else found.push(next);
+      }
+    };
+    walk('');
+    return found.sort();
+  }
+
+  // ── what spends money ───────────────────────────────────────────────────────────────────────────────────────────
+
+  test('tutor:ask: nothing is asked, billed or recorded on the step the learner moved to, and the page says so', async () => {
+    const { session, fake } = opened({ request: tutorRequest(), tutorReply: 'because' });
+    session.goTo(B);
+    await session.settled();
+    fake.clearLog();
+    deliverPress(session, 'tutor:ask', { text: 'Why an array?' }, A);
+    await session.settled();
+    assert.deepEqual(pick(fake, 'runLlm'), [], 'a stale page\'s question was sent to the model, on the learner\'s account');
+    assert.deepEqual(getTranscript(session.getView()!.progress, B), [], 'and recorded on the step the learner moved to');
+    assert.equal(noteOf(session), STALE_WORDS, 'the page for the step the learner is on says why nothing happened');
+
+    deliverPress(session, 'tutor:ask', { text: 'Why an array?' }, B);
+    await session.settled();
+    assert.equal(pick(fake, 'runLlm').length, 1, 'discriminates: the same ask from the current page is sent');
+    session.dispose();
+  });
+
+  suite('the detour', () => {
+    const DETOUR_JSON = JSON.stringify({
+      title: 'A vending machine',
+      domain: 'vending machines',
+      files: [
+        { path: 'coins.ts', content: 'export const VALUES = [5, 10, 25];\n' },
+        { path: 'tray.ts', content: 'export const EMPTY = [];\n' },
+      ],
+      stops: [
+        { file: 'coins.ts', startLine: 1, endLine: 1, text: 'one idea, one file' },
+        { file: 'tray.ts', startLine: 1, endLine: 1, text: 'and it knows nothing about coins' },
+        { file: 'coins.ts', startLine: 1, endLine: 1, text: 'which is the whole point' },
+      ],
+    });
+    const storages: string[] = [];
+    teardown(() => { for (const dir of storages.splice(0)) fs.rmSync(dir, { recursive: true, force: true }); });
+
+    function withDetour(): { session: WalkSession; fake: Fake; storage: string } {
+      const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'walk-t50-detour-'));
+      storages.push(storage);
+      const { session, fake } = opened({ request: tutorRequest(), tutorReply: DETOUR_JSON, detourStorage: storage });
+      return { session, fake, storage };
+    }
+
+    for (const type of ['detour:start', 'detour:regenerate']) {
+      test(`${type}: no example is written and nothing is billed for the step the learner moved to`, async () => {
+        const { session, fake, storage } = withDetour();
+        session.goTo(B);
+        await session.settled();
+        fake.clearLog();
+        deliverPress(session, type, {}, A);
+        await session.settled();
+        assert.deepEqual(pick(fake, 'runLlm'), [], `a stale ${type} asked the model for an example, on the learner's account`);
+        assert.deepEqual(filesUnder(storage), [], `a stale ${type} wrote an example to disk`);
+        assert.deepEqual(pick(fake, 'showNarrator'), [], 'and opened it');
+        assert.equal(noteOf(session), STALE_WORDS);
+
+        deliverPress(session, type, {}, B);
+        await session.settled();
+        assert.equal(pick(fake, 'runLlm').length, 1, `discriminates: the same ${type} from the current page asks`);
+        assert.notDeepEqual(filesUnder(storage), [], 'and writes its example');
+        session.dispose();
+      });
+    }
+  });
+
+  // ── what writes the learner's files, and what checks them ─────────────────────────────────────────────────────
+
+  suite('on a real folder', () => {
+    let box: string;
+    let refRoot: string;
+    let target: string;
+    suiteSetup(() => {
+      box = fs.mkdtempSync(path.join(os.tmpdir(), 'walk-t50-'));
+      refRoot = path.join(box, 'reference');
+      fs.mkdirSync(refRoot, { recursive: true });
+      writeFixtureTarget(refRoot);
+    });
+    setup(() => { target = fs.mkdtempSync(path.join(box, 'learner-')); });
+    suiteTeardown(() => { fs.rmSync(box, { recursive: true, force: true }); });
+
+    /** A walk on the real target, the reference believed, the dial manual, standing on `at` and settled. */
+    async function walkingAt(at: string): Promise<{ session: WalkSession; fake: Fake }> {
+      const plan = fixturePlan();
+      const fake = fakeAdapters({
+        plan, target,
+        request: { idea: 'a tokenizer', recreate: true, repo: refRoot, referenceRoot: refRoot, target, dial: 'manual' },
+        progress: setCurrent(emptyProgress(plan), at),
+      });
+      const session = WalkSession.open(target, fake.adapters);
+      await session.settled();
+      fake.clearLog();
+      return { session, fake };
+    }
+
+    test('dial:set to automated: no file is written and the dial of the step the learner moved to is unchanged', async () => {
+      const { session } = await walkingAt(B);
+      assert.deepEqual(filesUnder(target), [], 'the manual walk starts with nothing written');
+      deliverPress(session, 'dial:set', { dial: 'automated' }, A);
+      await session.settled();
+      assert.deepEqual(filesUnder(target), [], 'a stale dial change wrote the learner\'s file');
+      assert.equal(session.getView()?.dial, 'manual', 'and set the dial of the step the learner moved to');
+      assert.equal(noteOf(session), STALE_WORDS);
+
+      deliverPress(session, 'dial:set', { dial: 'automated' }, B);
+      await session.settled();
+      assert.ok(filesUnder(target).includes('src/parse.ts'), 'discriminates: the same change from the current page writes it');
+      session.dispose();
+    });
+
+    test('step:check: nothing is checked or recorded on the step the learner moved to', async () => {
+      const { session, fake } = await walkingAt(B);
+      fs.mkdirSync(path.join(target, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(target, 'src/parse.ts'), fs.readFileSync(path.join(refRoot, 'src/parse.ts')));
+      deliverPress(session, 'step:check', {}, A);
+      await session.settled();
+      assert.deepEqual(pick(fake, 'coreCheck'), [], 'a stale Check my work checked the learner\'s file');
+      assert.equal(session.getView()?.check, undefined, 'and drew a verdict for it');
+      assert.equal(noteOf(session), STALE_WORDS);
+
+      deliverPress(session, 'step:check', {}, B);
+      await session.settled();
+      assert.equal(pick(fake, 'coreCheck').length, 1, 'discriminates: the same press from the current page checks');
+      session.dispose();
+    });
+  });
+
+  // ── what moves the walk ─────────────────────────────────────────────────────────────────────────────────────────
+
+  for (const type of ['step:next', 'step:prev']) {
+    test(`${type}: the walk does not move (a double press of ${type === 'step:next' ? 'Next' : 'Previous'} does not skip a step)`, () => {
+      const { session, fake } = opened();
+      session.goTo('st-3-symbol-handle');
+      fake.clearLog();
+      deliverPress(session, type, {}, B);
+      assert.equal(session.getView()?.step.id, 'st-3-symbol-handle', `a stale ${type} moved the walk`);
+      assert.equal(fake.stored()?.current, 'st-3-symbol-handle');
+      assert.equal(noteOf(session), STALE_WORDS);
+
+      deliverPress(session, type, {}, 'st-3-symbol-handle');
+      assert.notEqual(session.getView()?.step.id, 'st-3-symbol-handle', `discriminates: the same ${type} from the current page moves`);
+    });
+  }
+
+  // ── the words ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+  test('pressed again, the words change (T-21\'s count), and moving on clears them', () => {
+    const { session } = opened();
+    session.goTo(B);
+    deliverPress(session, 'step:next', {}, A);
+    deliverPress(session, 'step:open', {}, A);
+    assert.equal(noteOf(session), `${STALE_WORDS} Tried 2 times.`, 'a second stale press must change the screen');
+    session.goTo('st-3-symbol-handle');
+    assert.equal(noteOf(session), undefined, 'a refusal describes a press, not the step');
+  });
+
+  // ── the exempt ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+  test('tutor:cancel from a page for a step the walk has left still stops the live ask: a Cancel must reach what is running', async () => {
+    let release: ((reply: LlmReply) => void) | undefined;
+    const { session, fake } = opened({
+      request: tutorRequest(),
+      tutorRunner: () => new Promise<LlmReply>((resolve) => { release = resolve; }),
+    });
+    session.goTo(B);
+    deliverPress(session, 'tutor:ask', { text: 'Why an array?' }, B);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(session.getView()?.tutor?.thinking, true, 'the ask is live');
+    deliverPress(session, 'tutor:cancel', {}, A);
+    assert.equal(session.getView()?.tutor?.thinking, false, 'a stale Cancel was refused, and the ask kept billing');
+    release?.({ ok: true, text: 'late' } as unknown as LlmReply);
+    await session.settled();
+    assert.equal(pick(fake, 'runLlm').length, 1);
     session.dispose();
   });
 });

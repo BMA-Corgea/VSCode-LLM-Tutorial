@@ -264,6 +264,8 @@ export const CHOICE_NOT_AN_OPTION = 'That is not one of this step\u2019s options
 export const CHOICE_ALREADY_TAKEN = 'That is already the road this step is on.';
 /** What the panel says when the press came from a page for a step the learner has left (T-21, AC2). */
 export const CHOICE_STALE_PAGE = 'That press was for a step you have since left, so nothing was recorded.';
+/** T-50: the same, for every other press such a page can make: nothing was asked, billed, written, checked or moved. */
+export const STALE_PRESS = 'That press was for a step you have since left, so nothing was done.';
 /** T-22: what the panel says from the press until the re-plan reports its first step. */
 export const REPLAN_STARTING = 'Re-planning the rest of the walk from that road\u2026';
 /** T-22: a press while a re-plan is already running. */
@@ -1042,7 +1044,7 @@ export class WalkSession {
    * show (`optionsTable`, the same answer the page drew from), and one that names none of them
    * writes nothing and says so — as does choosing the road already taken — so a press always
    * changes something on screen (T-15). Whether the page was drawn for this step at all has
-   * already been asked by the protocol (`handleStepMessage`, then `refuseStaleChoice` below).
+   * already been asked by the protocol (`handleStepMessage`, then `refuseStalePress` below).
    */
   choose(stepId: string, optionId: string): void {
     if (this.disposed || !this.hasStep(stepId)) return;
@@ -1268,14 +1270,15 @@ export class WalkSession {
   }
 
   /**
-   * A press from a page that was not drawn for the step the walk is on (T-21, AC2): nothing is
-   * recorded, anywhere, and the panel says so on the step the learner is standing on. `stepId` is
-   * the walk's own current step, never the page's. Repo-tour gives every step the same option ids,
-   * so without this a stale page's `alt-1` is a real option of the new step and lands there.
+   * A press from a page that was not drawn for the step the walk is on (T-21, AC2; T-50 for every press): nothing is
+   * done, anywhere, and the panel says so on the step the learner is standing on, where T-21 says it (`choiceNote`).
+   * `stepId` is the walk's own current step, never the page's; `press` is the message's type, and only chooses the
+   * words. Repo-tour gives every step the same option ids and every step the same buttons, so without this a stale
+   * page's press is a real press of the new step and lands there.
    */
-  refuseStaleChoice(stepId: string): void {
+  refuseStalePress(stepId: string, press: string): void {
     if (this.disposed || !this.hasStep(stepId)) return;
-    this.refuseChoice(stepId, CHOICE_STALE_PAGE);
+    this.refuseChoice(stepId, press === 'step:choose' ? CHOICE_STALE_PAGE : STALE_PRESS);
   }
 
   /**
