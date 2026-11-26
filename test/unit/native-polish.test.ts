@@ -647,11 +647,25 @@ suite('T-83 — a repaint that follows the same press keeps its outcome where th
   const last = (dom: ReturnType<typeof runStepScript>): Record<string, unknown> => dom.states[dom.states.length - 1] as Record<string, unknown>;
   const held = (top: number, at = Date.now()) => ({ stepId: STEP, note: '', draft: '', y: 4603, hold: { key: 'check', top, at } });
 
-  test('the reveal records where it left the outcome', () => {
-    const at = Date.now();
-    const dom = runStepScript(page(), { stepId: STEP, note: '', draft: '', y: 4327, reveal: 'check', revealAt: at }, [], 4603, { 'outcome-check': 128 });
-    assert.deepEqual(last(dom).hold, { key: 'check', top: 128, at }, 'nothing remembers where the verdict sat, so the next repaint cannot put it back');
+  test('the reveal records where it left the outcome, stamped when the repaint drew it, not at the press (T-123)', () => {
+    const pressedAt = Date.now() - 5_000;
+    const before = Date.now();
+    const dom = runStepScript(page(), { stepId: STEP, note: '', draft: '', y: 4327, reveal: 'check', revealAt: pressedAt }, [], 4603, { 'outcome-check': 128 });
+    const hold = last(dom).hold as { key?: string; top?: number; at?: number } | undefined;
+    assert.deepEqual({ key: hold?.key, top: hold?.top }, { key: 'check', top: 128 }, 'nothing remembers where the verdict sat, so the next repaint cannot put it back');
+    assert.ok((hold?.at ?? 0) >= before, `the hold was stamped at the press (${pressedAt}), not when the repaint drew it (>= ${before}): ${JSON.stringify(hold)}`);
     assert.equal(last(dom).reveal, undefined, 'the reveal itself is still one-shot');
+  });
+
+  test('a hold keeps the time it was first drawn: the repaints that follow do not renew it (T-123 review 3)', () => {
+    const drawn = Date.now() - 30_000;
+    const dom = runStepScript(page(), held(128, drawn), [], 4603, { 'outcome-check': 198 });
+    assert.equal((last(dom).hold as { at?: number } | undefined)?.at, drawn, 'a repaint renewed the hold, so a stream of repaints would keep it forever');
+  });
+
+  test('a hold drawn 40 s ago is honoured: a commit refused near git\'s 30 s bound still finds the verdict held (T-123)', () => {
+    const dom = runStepScript(page(), held(128, Date.now() - 40_000), [], 4603, { 'outcome-check': 198 });
+    assert.deepEqual(dom.windowCalls, [[0, 4603], [0, 4673]], 'a hold 40 s old was dropped, so a refusal that came near git\'s bound slid the verdict down');
   });
 
   test('lines the next repaint draws above it (a refused commit) are scrolled past: the outcome stays where it sat', () => {
@@ -675,7 +689,8 @@ suite('T-83 — a repaint that follows the same press keeps its outcome where th
   test("the learner's own move ends the hold, so a later repaint keeps their scroll position", () => {
     for (const move of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
       const dom = runStepScript(page(), held(128), [], 4603, { 'outcome-check': 128 });
-      assert.ok(last(dom).hold, `${move}: no hold to end`);
+      // From the page's own write, not the seeded blob (T-83 review 5): the page must have loaded the hold itself.
+      assert.ok(dom.states.length > 1 && last(dom).hold, `${move}: the page saved no hold of its own to end`);
       dom.fire(move);
       assert.equal(last(dom).hold, undefined, `${move}: the hold outlived the learner's own move, so a later repaint would pull the page back`);
     }
@@ -683,24 +698,38 @@ suite('T-83 — a repaint that follows the same press keeps its outcome where th
 
   test('a new press replaces the hold, and a note that answers a press without a repaint drops it', () => {
     const pressed = runStepScript(page(), held(128), [], 4603, { 'outcome-check': 128 });
+    assert.ok(pressed.states.length > 1 && last(pressed).hold, 'precondition: the page loaded and saved the hold it is about to replace');
     pressed.elements.get('btn-check')!.dispatch('click');
     assert.equal(last(pressed).hold, undefined, "a new press kept the last press's hold");
     assert.equal(last(pressed).reveal, 'check');
     const noted = runStepScript(page(), held(128), [], 4603, { 'outcome-check': 128 });
+    assert.ok(noted.states.length > 1 && last(noted).hold, 'precondition: the page loaded and saved the hold the note is about to drop');
     noted.send({ type: 'step:note', payload: { note: 'There is nothing to ask yet — type a question first.' } });
     assert.equal(last(noted).hold, undefined, 'a note that answered a press kept the old hold, so the next repaint would pull the page back to the old outcome');
   });
 
-  test('a hold past the reveal lifetime, saved on another step, naming no known outcome, or with no number for a top, moves nothing', () => {
+  test('Ask goes through the reveal like every press, so it drops the last press\'s hold (T-123)', () => {
+    const dom = runStepScript(page(), held(128), [], 4603, { 'outcome-check': 128 });
+    assert.ok(dom.states.length > 1 && last(dom).hold, 'precondition: the page loaded and saved the hold');
+    dom.elements.get('tutor-input')!.value = 'why?';
+    dom.elements.get('btn-tutor-ask')!.dispatch('click');
+    assert.equal(last(dom).hold, undefined, "Ask kept the last press's hold, so the answer's repaint would pull the page back to the old outcome");
+    assert.equal(last(dom).reveal, 'tutor');
+  });
+
+  test('a hold past its lifetime, saved on another step, naming no known outcome, or with no number for a top, moves nothing', () => {
     const cases: Array<{ stepId: string; hold: unknown }> = [
       { stepId: STEP, hold: { key: 'check', top: 128, at: Date.now() - 60_000 } },
       { stepId: 'st-1-shape-src', hold: { key: 'check', top: 128, at: Date.now() } },
       { stepId: STEP, hold: { key: '__proto__', top: 128, at: Date.now() } },
       { stepId: STEP, hold: { key: 'check', top: '128', at: Date.now() } },
       { stepId: STEP, hold: 'check' },
+      // An id the page does have, named by a key outside the list: only the list stops it (T-83 review 5).
+      { stepId: STEP, hold: { key: 'evil', top: 128, at: Date.now() } },
     ];
+    const evilPage = page().replace('<main id="step-main"', '<span id="outcome-evil"></span><main id="step-main"');
     for (const c of cases) {
-      const dom = runStepScript(page(), { note: '', draft: '', y: 4603, ...c }, [], 4603, { 'outcome-check': 198 });
+      const dom = runStepScript(evilPage, { note: '', draft: '', y: 4603, ...c }, [], 4603, { 'outcome-check': 198, 'outcome-evil': 198 });
       assert.deepEqual(dom.windowCalls, c.stepId === STEP ? [[0, 4603]] : [], `${JSON.stringify(c)}: the page moved`);
     }
   });
