@@ -149,7 +149,8 @@ suite('T-172: the Current Step panel\'s dial radios and skin picker show VS Code
       const dial = /<fieldset class="dial">([\s\S]*?)<\/fieldset>/.exec(body)?.[1] ?? '';
       assert.deepEqual([...dial.matchAll(/<input type="radio" name="dial" id="(dial-[a-z]+)"/g)].map((m) => m[1]), ['dial-manual', 'dial-scaffolded', 'dial-automated'],
         `${state}: the three dial radios sit in fieldset.dial`);
-      assert.equal([...body.matchAll(/<input type="radio"/g)].length, 3, `${state}: and there is no other radio on the page`);
+      // Whatever the attribute order (T-172 review N-A): a radio written `<input name="x" type="radio">` counts too.
+      assert.equal([...body.matchAll(/<input\b[^>]*\btype="radio"/g)].length, 3, `${state}: and there is no other radio on the page`);
       assert.match(body, /<div class="panel-foot"><select class="skinpick" id="skinpick"/, `${state}: the skin picker sits in .panel-foot`);
       assert.equal([...body.matchAll(/<select\b/g)].length, 1, `${state}: and there is no other select on the page`);
       assert.doesNotMatch(body, /type="checkbox"/, `${state}: a checkbox here would need the Start form's checkbox rule too`);

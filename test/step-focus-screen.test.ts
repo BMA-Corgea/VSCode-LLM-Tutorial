@@ -123,8 +123,8 @@ suite('T-172: the Current Step panel\'s dial radios and skin picker in the real 
         assert.equal(c.outline, 'dotted 1px rgb(0, 0, 0) -3px', `${id}: under Classic its own dotted ring, not the System rule's: ${JSON.stringify(classic)}`);
       }
     } finally {
-      // Back to the skin the panel had, through its own picker, so no later test meets a skin it did not choose; then the
-      // stored choice as it was, once the picker's own write has landed.
+      // Back to the skin the panel had, through its own picker, so no later test meets a skin it did not choose. The wait
+      // is for the host to have taken that choice (its write made, as this host reads it), not for the write to be stored.
       if (found !== undefined) {
         const back = found ?? 'system';
         if (await pick(back).catch(() => 'unreadable') === 'ok') {
@@ -136,7 +136,12 @@ suite('T-172: the Current Step panel\'s dial radios and skin picker in the real 
       api._walk.session()?.dispose();
       await vscode.commands.executeCommand('workbench.action.closeAllEditors');
       await vscode.commands.executeCommand('workbench.view.explorer');
+      // Then the stored choice as it was. VS Code echoes each global-state write back to this host, and an echo of the
+      // picker's write that lands after this one replaces it (T-172 review N-C): so it is read back once things settle,
+      // and written again if it moved.
       await api._context.globalState.update(SKIN_KEY, was);
+      await sleep(1_500);
+      if (api._context.globalState.get<string>(SKIN_KEY) !== was) await api._context.globalState.update(SKIN_KEY, was);
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
