@@ -613,6 +613,8 @@ interface ReplanJob {
   done: Promise<void>;
   /** steps the automated dial completed on arrival while this ran: the dial's work, not the learner's (re-review R5) */
   arrivals: Set<string>;
+  /** what the learner had walked when they pressed, which the landing reads again (T-23's review, SF4) */
+  walked?: ReadonlySet<string>;
 }
 
 export interface WalkAdapters {
@@ -1113,8 +1115,9 @@ export class WalkSession {
       this.replanRefused(job, REPLAN_CODE_MISSING);
       return;
     }
-    // At the press: what is walked is what the learner had walked when they chose.
+    // At the press: what is walked is what the learner had walked when they chose. The landing reads it again (T-23).
     const walked = walkedSteps(plan, this.progress);
+    job.walked = walked;
     const replanner = await this.adapters.replanner?.();
     if (this.replan !== job) return;
     if (replanner === undefined) {
@@ -1179,6 +1182,25 @@ export class WalkSession {
     if (finished.length > 0) {
       const named = finished.slice(0, 8).map(stepLabel).join(', ') + (finished.length > 8 ? `, and ${finished.length - 8} more` : '');
       this.replanRefused(job, replanRefusedText(`you finished ${named} while it re-planned, and the new plan would have replaced ${finished.length === 1 ? 'it' : 'them'}. Press the road again to re-plan with your work kept`));
+      return;
+    }
+    // T-23 (its review's SF4, ruled (a) by the foreman, 2026-11-26): what is walked is read again here. A step the learner
+    // walked since the press, gone past or finished, the automated dial's own arrivals included (that reverses the
+    // re-review's R5 for them), is a walked step, and the press must not replace it. Nor may it put steps they have not
+    // seen behind where they stand now, where they would count as walked. Refused, and said, as the finished work above is:
+    // nothing is changed, and pressing again re-plans from where they are.
+    const walkedThen = job.walked ?? new Set<string>();
+    const walkedNow = walkedSteps(derivedFrom, this.progress);
+    const wentOn = derivedFrom.steps.filter((s) => s.id !== job.stepId && walkedNow.has(s.id) && !walkedThen.has(s.id) && (!stays.has(s.id) || replacedIds.has(s.id)));
+    if (wentOn.length > 0) {
+      const named = wentOn.slice(0, 8).map(stepLabel).join(', ') + (wentOn.length > 8 ? `, and ${wentOn.length - 8} more` : '');
+      this.replanRefused(job, replanRefusedText(`you went on to ${named} while it re-planned, and the new plan would have replaced ${wentOn.length === 1 ? 'it' : 'them'}. Press the road again to re-plan from where you are now`));
+      return;
+    }
+    const standing = this.progress.current === job.stepId ? undefined : derivedFrom.steps.find((s) => s.id === this.progress.current);
+    const standsAt = standing === undefined ? undefined : outcome.plan.steps.find((s) => s.id === standing.id);
+    if (standing !== undefined && standsAt !== undefined && outcome.plan.steps.some((s) => s.ordinal < standsAt.ordinal && !walkedNow.has(s.id))) {
+      this.replanRefused(job, replanRefusedText(`you went on to ${stepLabel(standing)} while it re-planned, and the new plan would have put steps you have not seen behind it. Press the road again to re-plan from where you are now`));
       return;
     }
     // T-23 (R9, ruled (A)): a step the learner had finished keeps its tick and verdict exactly as they left them, though

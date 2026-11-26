@@ -185,15 +185,14 @@ function write(root: string, rel: string, text: string): void {
 }
 
 /** A tutorial built and not walked yet. `own` is what the learner had written themselves before they began. */
-function newFolder(dial: Dial, own: Record<string, string> = {}): Folder {
+function newFolder(dial: Dial, own: Record<string, string> = {}, plan: PlanLike = thePlan(), repoFiles: Record<string, string> = REPO_FILES): Folder {
   const target = tempDir('walk-prefix-target-');
   const repo = tempDir('walk-prefix-repo-');
   const gs = tempDir('walk-prefix-gs-');
-  for (const [rel, text] of Object.entries(REPO_FILES)) write(repo, rel, text);
+  for (const [rel, text] of Object.entries(repoFiles)) write(repo, rel, text);
   for (const [rel, text] of Object.entries({ ...LEARNERS_OWN, ...own })) write(target, rel, text);
   fs.mkdirSync(path.join(target, 'scratch'));
   fs.symlinkSync('notes.md', path.join(target, 'latest-notes'));
-  const plan = thePlan();
   fs.mkdirSync(buildDir(target), { recursive: true });
   fs.writeFileSync(path.join(buildDir(target), 'plan.json'), JSON.stringify(plan, null, 2));
   saveProgress(target, seeded(dial)(plan));
@@ -205,11 +204,11 @@ function newFolder(dial: Dial, own: Record<string, string> = {}): Folder {
  * How a walk is opened. `answers`: the learner's to the Overwrite question, in order (`true` once they run out). `gate`:
  * the model waits there. `git`: commit per step on, through a git that records every call.
  */
-interface Opts { answers?: boolean[]; gate?: Gate; git?: string[][] }
+interface Opts { answers?: boolean[]; gate?: Gate; git?: string[][]; plan?: PlanLike; repoFiles?: Record<string, string> }
 
 /** A walk over the real engine, on a new folder. */
 function openWalk(dial: Dial, own: Record<string, string> = {}, opts: Opts = {}): Walk {
-  return walkOn(newFolder(dial, own), opts);
+  return walkOn(newFolder(dial, own, opts.plan, opts.repoFiles), opts);
 }
 
 /** A git inside a work tree, with an identity, that records every call it is asked. */
@@ -794,5 +793,165 @@ suite('a step the learner finished keeps its tick and verdict, and its page says
     const without = { ...withLine, progress: { ...view.progress, steps: { ...view.progress.steps, 's-parse': { ...entry, doneAt: '2999-01-01T00:00:00.000Z' } } } };
     assert.ok(renderStepHtml(withLine, SKINS).includes(EARLIER_CODE_NOTE) && !renderStepHtml(without, SKINS).includes(EARLIER_CODE_NOTE), 'discriminates: one page draws the line and the other does not');
     assert.notEqual(stepRenderKey(withLine, SKINS), stepRenderKey(without, SKINS));
+  });
+});
+
+// ── SF4 of the review, ruled (a): what the learner walks while a re-plan runs is walked ───────────────
+
+/**
+ * A small plan where a press's new step lands behind a step the press keeps: `c.ts` stands only on `a.ts`, so the step
+ * that replaces it goes straight after `a.ts`, before the independent `b.ts`.
+ */
+function behindPlan(): PlanLike {
+  return {
+    ...thePlan(),
+    chapters: [{ key: 'src', title: 'src', subtitle: 's', tierPath: 'src' }],
+    steps: [
+      step('c-src', 1, 'src', 'shape', 'src'),
+      step('c-a', 2, 'src', 'file', 'src/a.ts'),
+      step('c-b', 3, 'src', 'file', 'src/b.ts'),
+      step('c-c', 4, 'src', 'file', 'src/c.ts', ['c-a']),
+    ],
+  };
+}
+const BEHIND_FILES: Record<string, string> = {
+  'src/a.ts': 'export const a = 1;\n',
+  'src/b.ts': 'export const b = 2;\n',
+  'src/c.ts': "import { a } from './a';\nexport const c = a + 1;\n",
+};
+
+/** What a landing writes, read off the disk: the plan and its versions. */
+function onDisk(w: Walk): { plan: string; versions: string[] } {
+  const versions = path.join(buildDir(w.target), 'versions');
+  return { plan: fs.readFileSync(path.join(buildDir(w.target), 'plan.json'), 'utf8'), versions: fs.existsSync(versions) ? fs.readdirSync(versions).sort() : [] };
+}
+
+const REFUSED = /^Nothing was changed, and the road is still there to press\. Why: you went on to /;
+
+suite('a press that would land on what the learner walked since is refused in words, and changes nothing (T-23, its review\'s SF4, ruled a)', function () {
+  this.timeout(60_000);
+
+  suiteSetup(async () => {
+    const loaded: CoreLoadResult = await loadCore(resolveCoreRoot('../repo-tour', process.cwd()));
+    assert.equal(loaded.found, true, loaded.reason ?? 'repo-tour should be found at the sibling checkout');
+    realCore = tutorCoreFor(loaded.loaded);
+    dialCore = dialCoreFor(loaded.loaded);
+  });
+
+  teardown(() => {
+    for (const s of sessions.splice(0)) s.dispose();
+    for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A press at D, held at the model while `meanwhile` runs, then let go. */
+  async function heldPress(w: Walk, gate: Gate, d: string, meanwhile: () => Promise<void>): Promise<string> {
+    w.session.choose(d, 'alt-1');
+    await until(() => gate.calls > 0, 'the re-plan to reach the model');
+    await meanwhile();
+    gate.open();
+    await drain(w);
+    return w.view().choiceNote ?? '';
+  }
+
+  test('manual: the learner walked on past steps the press replaces: refused, naming them; the walk, its records and the plan are as they were', async () => {
+    const gate = makeGate();
+    const w = openWalk('manual', {}, { gate });
+    await drain(w);
+    await go(w, 's-src');
+    await go(w, 's-parse');
+    const before = onDisk(w);
+    let walked = new Set<string>();
+    let records = '';
+    const note = await heldPress(w, gate, 's-parse', async () => {
+      for (const id of ['s-store', 's-api', 's-routes']) w.session.goTo(id);
+      w.session.setDial('s-routes', 'manual');
+      for (const id of ['s-handle', 's-status', 's-view']) w.session.goTo(id);
+      await until(() => w.progress().current === 's-view' && w.progress().steps['s-routes']?.dial === 'manual', 'the moves to persist');
+      walked = walkedSteps(w.plan(), w.progress());
+      records = JSON.stringify(w.progress().steps);
+    });
+    assert.match(note, REFUSED, `refused in words: ${JSON.stringify(note)}`);
+    assert.match(note, /step 5 \(src\/api\/routes\.ts\)/, 'naming a walked step the press would have replaced');
+    assert.deepEqual(onDisk(w), before, 'the plan on disk and its versions are as they were');
+    assert.equal(w.progress().current, 's-view', 'the learner stays where they are');
+    assert.deepEqual([...walkedSteps(w.plan(), w.progress())].sort(), [...walked].sort(), 'every step they walked is still walked');
+    assert.equal(JSON.stringify(w.progress().steps), records, 'and every record is as they left it');
+  });
+
+  test('automated: the dial finished a step the press replaces when the learner arrived there: walked, so refused, and the learner is not moved back', async () => {
+    const gate = makeGate();
+    const w = openWalk('automated', {}, { gate });
+    await drain(w);
+    await go(w, 's-src');
+    await go(w, 's-parse');
+    const before = onDisk(w);
+    const note = await heldPress(w, gate, 's-parse', async () => {
+      w.session.next(); w.session.next(); w.session.next();
+      await until(() => w.progress().steps['s-routes']?.status === 'done', 'the dial to finish s-routes on arrival');
+    });
+    assert.match(note, REFUSED, `refused in words: ${JSON.stringify(note)}`);
+    assert.match(note, /step 5 \(src\/api\/routes\.ts\)/);
+    assert.deepEqual(onDisk(w), before, 'nothing on disk changed');
+    assert.equal(w.progress().current, 's-routes', 'the learner is where they went');
+    assert.ok(w.plan().steps.some((s) => s.id === 's-routes') && w.progress().steps['s-routes']?.status === 'done', 'and the step they finished is in the walk, finished');
+  });
+
+  test('manual: jumped ahead to a step the press keeps: refused, and no step joins the walked prefix', async () => {
+    const gate = makeGate();
+    const w = openWalk('manual', {}, { gate });
+    await drain(w);
+    await go(w, 's-src');
+    await go(w, 's-parse');
+    const before = onDisk(w);
+    const note = await heldPress(w, gate, 's-parse', async () => {
+      w.session.goTo('s-docs');
+      await until(() => w.progress().current === 's-docs', 'the move to persist');
+    });
+    assert.match(note, REFUSED, `refused in words: ${JSON.stringify(note)}`);
+    assert.deepEqual(onDisk(w), before);
+    const seen = new Set(thePlan().steps.map((s) => s.id));
+    assert.deepEqual([...walkedSteps(w.plan(), w.progress())].filter((id) => !seen.has(id)), [], 'no step they never saw counts as walked');
+  });
+
+  test('new steps would land behind where the learner stands, with nothing walked replaced: refused, and nothing changes', async () => {
+    const control = openWalk('manual', {}, { plan: behindPlan(), repoFiles: BEHIND_FILES });
+    await drain(control);
+    await go(control, 'c-src');
+    await go(control, 'c-a');
+    await press(control, 'c-a');
+    assert.match(control.view().choiceNote ?? '', /^Re-planned/, 'discriminates: standing still, the press lands');
+    const fresh = control.plan().steps.find((s) => s.derivedFrom === 'c-a' && s.id !== 'c-a')!;
+    const bAt = control.plan().steps.find((s) => s.id === 'c-b')!.ordinal;
+    assert.ok(fresh.ordinal < bAt, `discriminates: its new step lands before the kept c-b (${fresh.ordinal} < ${bAt})`);
+
+    const gate = makeGate();
+    const w = openWalk('manual', {}, { gate, plan: behindPlan(), repoFiles: BEHIND_FILES });
+    await drain(w);
+    await go(w, 'c-src');
+    await go(w, 'c-a');
+    const before = onDisk(w);
+    const note = await heldPress(w, gate, 'c-a', async () => {
+      w.session.goTo('c-b');
+      await until(() => w.progress().current === 'c-b', 'the move to persist');
+    });
+    assert.match(note, /^Nothing was changed, and the road is still there to press\. Why: you went on to step 3 \(src\/b\.ts\) while it re-planned, and the new plan would have put steps you have not seen behind it\./, `refused in words: ${JSON.stringify(note)}`);
+    assert.deepEqual(onDisk(w), before);
+    assert.equal(w.progress().current, 'c-b');
+  });
+
+  test('a learner who goes back before D while it re-plans walks nothing new: the press lands, and they stay where they went', async () => {
+    const gate = makeGate();
+    const w = openWalk('manual', {}, { gate });
+    await drain(w);
+    await go(w, 's-src');
+    await go(w, 's-parse');
+    await go(w, 's-store');
+    await go(w, 's-api');
+    const note = await heldPress(w, gate, 's-api', async () => {
+      w.session.goTo('s-parse');
+      await until(() => w.progress().current === 's-parse', 'the move to persist');
+    });
+    assert.match(note, /^Re-planned/, `going back is not walking on: ${JSON.stringify(note)}`);
+    assert.equal(w.progress().current, 's-parse');
   });
 });
